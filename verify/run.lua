@@ -151,7 +151,7 @@ props.store = function(b)
     n = n + 1
     store.reset_cache()
     local p = store.project(root)
-    os.remove(p.path)
+    vim.fn.delete(p.path, "rf")
     local thread = { id = "t", range = { 0, 0, 1, 2 }, snapshot = s, comments = { { author = "me", text = s, ts = 1 } } }
     p.files[rel] = { thread }
     p.dirty = true
@@ -183,7 +183,7 @@ props.reload = function(b)
     local l0 = O.lines(old)
     for _, r in ipairs(O.ranges(l0)) do
       core._reset()
-      os.remove(store.project(tmp .. "/e").path) -- start each scenario from an empty store
+      vim.fn.delete(store.project(tmp .. "/e").path, "rf") -- start each scenario from an empty store
       store.reset_cache()
       api.nvim_buf_set_lines(buf, 0, -1, false, l0)
       core.add(buf, r, "c")
@@ -266,10 +266,11 @@ props.robust = function()
     n = n + 1
     core._reset()
     local p0 = store.project(root)
-    os.remove(p0.path)
+    vim.fn.delete(p0.path, "rf")
+    vim.fn.delete(store.legacy_path(root))
     store.reset_cache()
     vim.fn.mkdir(config.options.storage, "p")
-    local f = assert(io.open(store.project(root).path, "w"))
+    local f = assert(io.open(store.legacy_path(root), "w"))
     f:write(vim.json.encode({ version = 1, root = root, files = v[2]() }))
     f:close()
     store.reset_cache()
@@ -299,7 +300,154 @@ props.robust = function()
   return n, bad
 end
 
-local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload" }
+-- P8  The three-way merge of one thread, against a spec written independently. With a base thread and
+--     two diverged versions (each may add a comment, edit comment c1, and resolve), the merge holds
+--     every comment from both sides exactly once, in time order; c1 has our text if we edited it,
+--     else theirs if they did, else the base text; and resolved is whichever side changed it.
+props.merge = function()
+  local function thread(resolved, comments) return { file = "f", range = { 0, 0, 0, 1 }, snapshot = "x", resolved = resolved, comments = comments } end
+  local function c(id, text, ts) return { id = id, author = "a", text = text, ts = ts } end
+  local n = 0
+  for _, base_resolved in ipairs({ false, true }) do
+    for _, o_add in ipairs({ false, true }) do
+      for _, t_add in ipairs({ false, true }) do
+        for _, o_edit in ipairs({ false, true }) do
+          for _, t_edit in ipairs({ false, true }) do
+            for _, o_res in ipairs({ false, true }) do
+              for _, t_res in ipairs({ false, true }) do
+                n = n + 1
+                local base = thread(base_resolved or nil, { c("c1", "base", 10) })
+                local ours = thread(base.resolved, { c("c1", o_edit and "ours" or "base", 10) })
+                local theirs = thread(base.resolved, { c("c1", t_edit and "theirs" or "base", 10) })
+                if o_add then ours.comments[2] = c("co", "o", 30) end
+                if t_add then theirs.comments[2] = c("ct", "t", 20) end
+                if o_res then ours.resolved = not base.resolved or nil end
+                if t_res then theirs.resolved = not base.resolved or nil end
+                local got = store._merge(base, ours, theirs)
+
+                local want_ids = { "c1" }
+                if t_add then want_ids[#want_ids + 1] = "ct" end
+                if o_add then want_ids[#want_ids + 1] = "co" end
+                local want_text = o_edit and "ours" or (t_edit and "theirs" or "base")
+                local want_res = base.resolved
+                if o_res then want_res = ours.resolved elseif t_res then want_res = theirs.resolved end
+                local ids = {}
+                for _, x in ipairs(got.comments) do ids[#ids + 1] = x.id end
+                local desc = ("base_res=%s o_add=%s t_add=%s o_edit=%s t_edit=%s o_res=%s t_res=%s"):format(tostring(base_resolved), tostring(o_add), tostring(t_add), tostring(o_edit), tostring(t_edit), tostring(o_res), tostring(t_res))
+                if table.concat(ids, ",") ~= table.concat(want_ids, ",") then
+                  return n, ("merge: comments [%s], want [%s] (%s)"):format(table.concat(ids, ","), table.concat(want_ids, ","), desc)
+                end
+                if got.comments[1].text ~= want_text then return n, ("merge: c1 text %q, want %q (%s)"):format(got.comments[1].text, want_text, desc) end
+                if got.resolved ~= want_res then return n, ("merge: resolved %s, want %s (%s)"):format(tostring(got.resolved), tostring(want_res), desc) end
+                if not vim.deep_equal(got.range, ours.range) or got.snapshot ~= ours.snapshot then return n, "merge: range or snapshot not ours (" .. desc .. ")" end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return n, nil
+end
+
+-- P9  Two Neovim instances. Both load the same project, each does one thing to a shared thread (nothing,
+--     reply, resolve, delete) and may add a thread of its own, then they save in either order. A third
+--     instance reads the result. No thread or comment added by either side is lost; a thread survives
+--     unless it was deleted and nobody else touched it; resolving by either side sticks; and after a
+--     refresh, the first instance holds exactly what is on disk.
+props.instances = function()
+  local root = tmp .. "/inst"
+  vim.fn.mkdir(root, "p")
+  local ops = { "none", "reply", "resolve", "delete" }
+  local n = 0
+  local old_notify = vim.notify
+  vim.notify = function() end
+  local function mkthread(id, text)
+    return { id = id, range = { 0, 0, 0, 1 }, snapshot = "x", comments = { { id = "c" .. id, author = "a", text = text, ts = 10 } } }
+  end
+  local function view(p)
+    local out = {}
+    for rel, list in pairs(p.files) do
+      for _, t in ipairs(list) do
+        local ids = {}
+        for _, x in ipairs(t.comments) do ids[#ids + 1] = x.id end
+        table.sort(ids)
+        out[t.id] = ("%s|%s|%s"):format(rel, tostring(t.resolved == true), table.concat(ids, ","))
+      end
+    end
+    return out
+  end
+  local bad
+  for _, a_op in ipairs(ops) do
+    for _, b_op in ipairs(ops) do
+      for _, a_add in ipairs({ false, true }) do
+        for _, b_add in ipairs({ false, true }) do
+          for _, a_first in ipairs({ true, false }) do
+            n = n + 1
+            local seed = store.open(root)
+            vim.fn.delete(seed.path, "rf")
+            seed = store.open(root)
+            seed.files["f.lua"] = { mkthread("s0", "shared") }
+            seed.dirty = true
+            store.flush(seed)
+
+            local A, B = store.open(root), store.open(root)
+            local function apply(p, side, op, add)
+              local t = p.files["f.lua"][1]
+              if op == "reply" then
+                t.comments[#t.comments + 1] = { id = "r" .. side, author = "a", text = "r", ts = side == "a" and 100 or 200 }
+              elseif op == "resolve" then
+                t.resolved = true
+              elseif op == "delete" then
+                table.remove(p.files["f.lua"], 1)
+              end
+              if add then p.files["g.lua"] = { mkthread("n" .. side, "new") } end
+              p.dirty = true
+            end
+            apply(A, "a", a_op, a_add)
+            apply(B, "b", b_op, b_add)
+            if a_first then store.flush(A); store.flush(B) else store.flush(B); store.flush(A) end
+
+            local C = store.open(root)
+            local got = view(C)
+            local want = {}
+            local deleted = a_op == "delete" or b_op == "delete"
+            local touched_by_other = (a_op == "delete" and (b_op == "reply" or b_op == "resolve")) or (b_op == "delete" and (a_op == "reply" or a_op == "resolve"))
+            if not deleted or touched_by_other then
+              local ids = { "cs0" }
+              if a_op == "reply" then ids[#ids + 1] = "ra" end
+              if b_op == "reply" then ids[#ids + 1] = "rb" end
+              table.sort(ids)
+              want.s0 = ("f.lua|%s|%s"):format(tostring(a_op == "resolve" or b_op == "resolve"), table.concat(ids, ","))
+            end
+            if a_add then want.na = "g.lua|false|cna" end
+            if b_add then want.nb = "g.lua|false|cnb" end
+            local desc = ("A=%s%s B=%s%s first=%s"):format(a_op, a_add and "+new" or "", b_op, b_add and "+new" or "", a_first and "A" or "B")
+            local function same_view(x, y)
+              for k, v in pairs(x) do if y[k] ~= v then return false end end
+              for k in pairs(y) do if x[k] == nil then return false end end
+              return true
+            end
+            if not same_view(got, want) then
+              bad = ("instances: %s\n    got  %s\n    want %s"):format(desc, vim.inspect(got):gsub("%s+", " "), vim.inspect(want):gsub("%s+", " "))
+              goto done
+            end
+            store.refresh(A, {})
+            if not same_view(view(A), got) then
+              bad = ("instances: after refresh the first instance differs from disk (%s)\n    has  %s\n    disk %s"):format(desc, vim.inspect(view(A)):gsub("%s+", " "), vim.inspect(got):gsub("%s+", " "))
+              goto done
+            end
+          end
+        end
+      end
+    end
+  end
+  ::done::
+  vim.notify = old_notify
+  return n, bad
+end
+
+local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload", "merge", "instances" }
 local TITLE = {
   find_all = "find_all / snapshot match the oracle",
   matches = "matches accepts exactly valid ranges holding the text",
@@ -308,6 +456,8 @@ local TITLE = {
   store = "persistence round-trips any text",
   robust = "corrupt or hostile storage files never crash it",
   reload = "reload: kept / relocated / orphaned, never mis-attached",
+  merge = "three-way merge keeps every comment, resolves per spec",
+  instances = "two instances saving: nothing added is ever lost",
 }
 
 local function run(bounds, only)
@@ -366,6 +516,32 @@ local mutants = {
   end },
   { "stored data is trusted without validation", { robust = 1 }, function()
     store.sanitize = function(files) return files, 0 end
+    store.clean = function(t) return t end
+  end },
+  { "merge is last-writer-wins", { merge = 1, instances = 1 }, function()
+    store._merge = function(_, ours) return ours end
+  end },
+  { "merge drops the other side's comments", { merge = 1, instances = 1 }, function()
+    local f = store._merge
+    store._merge = function(base, ours, theirs) local r = f(base, ours, theirs); r.comments = vim.deepcopy(ours.comments); return r end
+  end },
+  { "merge drops our own new comments", { merge = 1, instances = 1 }, function()
+    local f = store._merge
+    store._merge = function(base, ours, theirs) local r = f(base, ours, theirs); r.comments = vim.deepcopy(theirs.comments); return r end
+  end },
+  { "merge lets their text override our edit", { merge = 1 }, function()
+    local f = store._merge
+    store._merge = function(base, ours, theirs)
+      local r = f(base, ours, theirs)
+      for _, x in ipairs(r.comments) do
+        for _, y in ipairs(theirs.comments) do if x.id == y.id then x.text = y.text end end
+      end
+      return r
+    end
+  end },
+  { "merge ignores a resolve on the other side", { merge = 1, instances = 1 }, function()
+    local f = store._merge
+    store._merge = function(base, ours, theirs) local r = f(base, ours, theirs); r.resolved = ours.resolved; return r end
   end },
   { "end_excl ignores multibyte characters", { end_excl = 1 }, function()
     anchor.end_excl = function(line, ec)
@@ -392,7 +568,7 @@ local function main()
   if not skip_mutants and failed == 0 then
     print("\n== mutation check: each broken variant must be caught ==")
     local originals = { find_all = anchor.find_all, matches = anchor.matches, relocate = anchor.relocate, end_excl = anchor.end_excl }
-    local sanitize = store.sanitize
+    local sanitize, clean, merge = store.sanitize, store.clean, store._merge
     for _, m in ipairs(mutants) do
       m[3]()
       local caught
@@ -400,7 +576,7 @@ local function main()
         if r.bad then caught = r.name; break end
       end
       for k, v in pairs(originals) do anchor[k] = v end
-      store.sanitize = sanitize
+      store.sanitize, store.clean, store._merge = sanitize, clean, merge
       print(("%s  %s%s"):format(caught and "KILLED " or "MISSED ", m[1], caught and ("  (caught by " .. caught .. ")") or ""))
       if not caught then failed = failed + 1 end
     end

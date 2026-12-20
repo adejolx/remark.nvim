@@ -26,6 +26,8 @@ This is the "small scope hypothesis": most bugs show up on small inputs. Within 
 | 5 | Saving and reloading returns any comment or snapshot text unchanged, including quotes, backslashes, newlines, tabs, multibyte characters and invalid UTF-8. The one exception is that NUL bytes are removed from comment text. |
 | 6 | End to end through the real code path (add, save to disk, file changes while closed, reopen): for every old buffer, every range and every new buffer, the thread is kept in place (range still valid and still holding its text), moved to the nearest unique occurrence, or orphaned. It is never attached to text that differs from its snapshot. |
 | 7 | Hostile or corrupt storage files never crash the plugin. Every field of a thread and of its comments, the thread list and the file map is replaced by every junk value (wrong types, null, fractions, negatives, huge numbers, newlines, NUL, empty or duplicate ids). Each variant is loaded, attached, shown in the sidebar and float, listed and summarised without error, and whatever survives loading satisfies the invariants the rest of the plugin relies on. |
+| 8 | The three-way merge of one thread (base, ours, theirs) keeps every comment from both sides exactly once, in time order. A comment edited on our side keeps our text, otherwise theirs, otherwise the base. `resolved` takes whichever side changed it. Range and snapshot stay ours. Checked over all combinations of add, edit and resolve on each side. |
+| 9 | Two instances loading the same project, each doing nothing, replying, resolving or deleting on a shared thread and optionally adding a thread of their own, saving in either order: nothing either side added is lost, a thread survives unless it was deleted and nobody else touched it, a resolve by either side sticks, and after a refresh the first instance holds exactly what a fresh load from disk gives. |
 
 ## Running
 
@@ -48,5 +50,5 @@ Run it from the repository root. It exits non-zero on any failure.
 - **Neovim itself.** That extmarks move correctly as text is edited is Neovim's behavior and is assumed, not verified.
 - **UI.** The sidebar, floats, signs and keymaps are covered by the smoke test in `tests/`, not by this suite.
 - **Larger inputs.** Bounds are small. Large files, long lines and many threads are not enumerated.
-- **Concurrency.** Two Neovim instances writing the same project file at once are not modelled. The last write wins.
+- **Truly simultaneous writes.** The instance simulation runs saves one after another. Two saves of the same thread landing within the same few milliseconds could still lose one side's change; no file locking is used.
 - **Rename and move.** Threads are keyed by relative path and are lost when a file is renamed, by design.

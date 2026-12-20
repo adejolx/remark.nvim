@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Several Neovim instances can work on one project. Each comment thread is now its own file, instances only write the threads they changed, and threads changed in both places are merged (comments from both sides are kept). Changes made elsewhere appear on focus or buffer switch. Stores from earlier versions are converted automatically.
 - Security hardening: storage data is validated on load, so malformed or hostile files can no longer crash Neovim; unreadable files are moved aside instead of overwritten; storage is created `0700`/`0600`; saves use a private temp file per process and report failures.
 - Removed the inline end-of-line preview (`virt_text` option and its highlight groups). The sidebar is the way to read comments.
 - `:Remark add some text` keeps the text's spacing.
