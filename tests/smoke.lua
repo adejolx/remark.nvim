@@ -303,5 +303,22 @@ do
   M._reset()
 end
 
+-- closing the last code window also closes the sidebar
+do
+  vim.cmd("tabnew " .. file)
+  M.attach(0)
+  M.sidebar()
+  vim.wait(50)
+  local tab = vim.api.nvim_get_current_tabpage()
+  check("sidebar open beside code in the tab", #vim.api.nvim_tabpage_list_wins(tab) == 2)
+  local code
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if not vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(w)):find("remark://", 1, true) then code = w end
+  end
+  vim.api.nvim_win_close(code, true)
+  vim.wait(200, function() return not vim.api.nvim_tabpage_is_valid(tab) end)
+  check("closing the code window closes the sidebar and its tab", not vim.api.nvim_tabpage_is_valid(tab))
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

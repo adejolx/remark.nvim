@@ -216,6 +216,21 @@ function M.open(focus)
     end,
   })
   api.nvim_create_autocmd("BufWritePost", { group = g, callback = M.render })
+  -- When the last code window of a tab closes, the sidebar has nothing left to describe: close it too
+  -- (which also exits Neovim if it was the only window left).
+  api.nvim_create_autocmd("WinClosed", {
+    group = g,
+    callback = function()
+      vim.schedule(function()
+        if not M.is_open() then return end
+        local others = 0
+        for _, w in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(S.win))) do
+          if w ~= S.win and api.nvim_win_get_config(w).relative == "" then others = others + 1 end
+        end
+        if others == 0 then pcall(api.nvim_win_call, S.win, function() vim.cmd("quit") end) end
+      end)
+    end,
+  })
   api.nvim_create_autocmd("WinClosed", {
     group = g,
     pattern = tostring(S.win),
