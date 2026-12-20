@@ -80,6 +80,7 @@ Every option is optional. Defaults:
       debounce_ms = 300,
       date_format = "%Y-%m-%d %H:%M",
       show_resolved = true,
+      reattach = { ignore_whitespace = true, min_chars = 8 },
       filter = function(buf) return true end,
       sign = { enabled = true, text = "◆", resolved = "✓", priority = 20 },
       sidebar = { position = "right", width = 48, focus = false, show_snippet = true },
@@ -105,6 +106,8 @@ Every option is optional. Defaults:
   debounce_ms     Delay before changes are written to disk.
   date_format     |os.date()| format used for comment times.
   show_resolved   When false, resolved threads are hidden.
+  reattach        `ignore_whitespace` (find reformatted code again) and
+                  `min_chars`, the least non-whitespace text needed to trust it.
   filter          Called with a buffer number; return false to skip it.
   sign            Sign-column marker for the first line of a thread.
   sidebar         `position` ("left" or "right"), `width`, `focus` (enter the
@@ -182,8 +185,10 @@ Functions prefixed with an underscore are internal.
 Each thread is one extmark, so Neovim keeps it attached as text changes.
 A thread also stores a snapshot of the commented text. When a file is opened
 and a stored range no longer holds its snapshot, the buffer is searched for the
-snapshot and the thread re-attaches to the nearest exact match. If the text is
-gone, or two matches are equally near, the thread is marked orphaned.
+snapshot and the thread re-attaches to the nearest exact match. With no exact
+match, the search repeats ignoring whitespace, so reformatted code is found
+(if at least `reattach.min_chars` characters are matched). If the text is gone,
+or two matches are equally near, the thread is marked orphaned.
 
 Everything read from disk is validated; malformed entries are skipped and an
 unreadable file is moved aside (`*.corrupt-<time>`), never overwritten. The

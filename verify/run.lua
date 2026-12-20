@@ -15,13 +15,15 @@ local core = require("remark")
 
 local tmp = vim.fn.tempname()
 vim.fn.mkdir(tmp .. "/e", "p")
-config.setup({ storage = tmp .. "/store", keymaps = false })
+-- Exhaustive buffers are tiny, so the minimum length for whitespace-insensitive matching drops to 1.
+local MIN = 1
+config.setup({ storage = tmp .. "/store", keymaps = false, reattach = { ignore_whitespace = true, min_chars = MIN } })
 
 local ALPHA = { "a", "b", "\n" }
 local BOUNDS = {
-  quick = { find = { 5, 3 }, matches = { 3, 2 }, relocate = { 5, 3 }, chars = 3, store = 2, reload = { 3, 4 } },
-  deep = { find = { 7, 4 }, matches = { 4, 2 }, relocate = { 6, 4 }, chars = 4, store = 3, reload = { 4, 5 } },
-  mutant = { find = { 4, 2 }, matches = { 2, 1 }, relocate = { 4, 2 }, chars = 2, store = 1, reload = { 2, 3 } },
+  quick = { find = { 5, 3 }, matches = { 3, 2 }, relocate = { 5, 3 }, chars = 3, store = 2, reload = { 3, 4 }, loose = { 5, 3 } },
+  deep = { find = { 7, 4 }, matches = { 4, 2 }, relocate = { 6, 4 }, chars = 4, store = 3, reload = { 4, 5 }, loose = { 6, 4 } },
+  mutant = { find = { 4, 2 }, matches = { 2, 1 }, relocate = { 4, 2 }, chars = 2, store = 1, reload = { 2, 3 }, loose = { 4, 2 } },
 }
 
 local function show(x) return vim.inspect(x, { newline = " ", indent = "" }) end
@@ -108,7 +110,7 @@ props.relocate = function(b)
       for old_row = 0, #lines + 1 do
         n = n + 1
         local got = anchor.relocate(buf, { snapshot = s, range = { old_row, 0, old_row, 0 } })
-        local want = O.expected_relocation(lines, s, old_row)
+        local want = O.expected_relocation(lines, s, old_row, MIN)
         if not O.same(got, want) then
           return n, ("relocate: buffer=%s snapshot=%s old_row=%d got=%s want=%s"):format(show(text), show(s), old_row, show(got), show(want))
         end
@@ -198,9 +200,12 @@ props.reload = function(b)
         n = n + 1
         if not th then return n, ("reload: thread lost (old=%s range=%s new=%s)"):format(show(old), show(r), show(new)) end
         local got = (not th.orphaned) and core._live(st, th) or nil
-        local want = O.expected_attach(l1, r, snap)
+        local want = O.expected_attach(l1, r, snap, MIN)
         local ok = O.same(got, want)
-        if ok and got and O.text_between(l1, got) ~= snap then ok = false end
+        -- Never attached to different code: the text is the snapshot, or the snapshot with only whitespace changed.
+        if ok and got and O.strip(O.text_between(l1, got)) ~= O.strip(snap) then ok = false end
+        -- After re-attaching, the stored snapshot is the text now under the range, so the next load matches exactly.
+        if ok and got and th.snapshot ~= O.text_between(l1, got) then ok = false end
         if not ok then
           return n, ("reload: old=%s range=%s new=%s\n    got  %s\n    want %s"):format(show(old), show(r), show(new), show(got), show(want))
         end
@@ -299,7 +304,44 @@ props.robust = function()
   return n, bad
 end
 
-local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload" }
+-- P8  anchor.find_loose returns exactly the oracle's whitespace-insensitive occurrences (ranges that
+--     start and end on non-whitespace and whose text equals the snapshot once whitespace is removed),
+--     and anchor.relocate falls back to them only when there is no exact occurrence. With the option
+--     off, nothing is found. Buffers and snapshots mix letters, spaces and line breaks.
+props.loose = function(b)
+  local alpha = { "a", "b", " ", "\n" }
+  local buf = api.nvim_create_buf(false, true)
+  local snaps = nonempty(O.strings(alpha, b.loose[2]))
+  local n = 0
+  for _, text in ipairs(O.strings(alpha, b.loose[1])) do
+    local lines = O.lines(text)
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    for _, s in ipairs(snaps) do
+      n = n + 1
+      local got, want = anchor.find_loose(buf, s), O.loose_occurrences(lines, s, MIN)
+      if not O.same_list(got, want) then
+        return n, ("find_loose: buffer=%s snapshot=%s\n    got  %s\n    want %s"):format(show(text), show(s), show(got), show(want))
+      end
+      for _, old_row in ipairs({ 0, #lines - 1 }) do
+        n = n + 1
+        local g = anchor.relocate(buf, { snapshot = s, range = { old_row, 0, old_row, 0 } })
+        local w = O.expected_relocation(lines, s, old_row, MIN)
+        if not O.same(g, w) then
+          return n, ("relocate with loose: buffer=%s snapshot=%s old_row=%d got=%s want=%s"):format(show(text), show(s), old_row, show(g), show(w))
+        end
+      end
+    end
+  end
+  config.options.reattach.ignore_whitespace = false
+  local off_ok = #anchor.find_loose(buf, "a") == 0
+  config.options.reattach.ignore_whitespace = true
+  n = n + 1
+  if not off_ok then return n, "find_loose must return nothing when ignore_whitespace is off" end
+  api.nvim_buf_delete(buf, { force = true })
+  return n
+end
+
+local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload", "loose" }
 local TITLE = {
   find_all = "find_all / snapshot match the oracle",
   matches = "matches accepts exactly valid ranges holding the text",
@@ -308,6 +350,7 @@ local TITLE = {
   store = "persistence round-trips any text",
   robust = "corrupt or hostile storage files never crash it",
   reload = "reload: kept / relocated / orphaned, never mis-attached",
+  loose = "whitespace-insensitive match, only when nothing exact",
 }
 
 local function run(bounds, only)
@@ -367,6 +410,45 @@ local mutants = {
   { "stored data is trusted without validation", { robust = 1 }, function()
     store.sanitize = function(files) return files, 0 end
   end },
+  { "loose matching is tried before exact", { loose = 1, reload = 1 }, function()
+    local f = anchor.find_all
+    anchor.relocate = function(buf, t)
+      local c = anchor.find_loose(buf, t.snapshot)
+      if #c == 0 then c = f(buf, t.snapshot) end
+      local best, bd, tie
+      for _, x in ipairs(c) do
+        local d = math.abs(x[1] - t.range[1])
+        if not bd or d < bd then best, bd, tie = x, d, false elseif d == bd then tie = true end
+      end
+      return not tie and best or nil
+    end
+  end },
+  { "loose matching also runs when exact matches tie", { loose = 1, reload = 1 }, function()
+    local r = anchor.relocate
+    anchor.relocate = function(buf, t)
+      local got = r(buf, t)
+      if got ~= nil or #anchor.find_all(buf, t.snapshot) == 0 then return got end
+      local c = anchor.find_loose(buf, t.snapshot)
+      return c[1]
+    end
+  end },
+  { "loose range stops one character short", { loose = 1, reload = 1 }, function()
+    local f = anchor.find_loose
+    anchor.find_loose = function(buf, s)
+      local r = f(buf, s)
+      for _, x in ipairs(r) do if x[4] > 0 then x[4] = x[4] - 1 end end
+      return r
+    end
+  end },
+  { "loose matching ignores the minimum length", { loose = 1 }, function()
+    local f = anchor.find_loose
+    anchor.find_loose = function(buf, s)
+      config.options.reattach.min_chars = 0
+      local r = f(buf, s)
+      config.options.reattach.min_chars = MIN
+      return #r > 1 and { r[1] } or r
+    end
+  end },
   { "end_excl ignores multibyte characters", { end_excl = 1 }, function()
     anchor.end_excl = function(line, ec)
       if #line == 0 then return 0 end
@@ -391,7 +473,7 @@ local function main()
 
   if not skip_mutants and failed == 0 then
     print("\n== mutation check: each broken variant must be caught ==")
-    local originals = { find_all = anchor.find_all, matches = anchor.matches, relocate = anchor.relocate, end_excl = anchor.end_excl }
+    local originals = { find_loose = anchor.find_loose, find_all = anchor.find_all, matches = anchor.matches, relocate = anchor.relocate, end_excl = anchor.end_excl }
     local sanitize = store.sanitize
     for _, m in ipairs(mutants) do
       m[3]()

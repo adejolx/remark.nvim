@@ -150,5 +150,38 @@ local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
 check("checkhealth lists storage directory", health:find(tmp .. "/store", 1, true) ~= nil)
 check("checkhealth maps project root to its file", health:find(tmp, 1, true) ~= nil and health:find("thread(s)", 1, true) ~= nil)
 
+-- comments survive reformatting (whitespace-insensitive re-attach, default threshold)
+do
+  local proj = tmp .. "/fmt"
+  vim.fn.mkdir(proj .. "/.git", "p")
+  local original = { "local function total(items)", "  return compute(items, 2)", "end", "", "return total" }
+  vim.fn.writefile(original, proj .. "/f.lua")
+  M._reset()
+  vim.cmd("edit " .. proj .. "/f.lua")
+  M.add(0, { 1, 2, 1, 26 }, "why two?") -- "return compute(items, 2)"
+  M.add(0, { 2, 0, 2, 3 }, "short") -- "end", too short to trust once the text changes
+  store.flush_all()
+  vim.cmd("bwipeout!")
+  M._reset()
+  vim.fn.writefile({ "local function total(items)", "    return compute(", "      items,", "      2", "    )", "end", "", "return total" }, proj .. "/f.lua")
+  vim.cmd("edit " .. proj .. "/f.lua")
+  local st = M.attach(0)
+  local long, short = st.threads[1], st.threads[2]
+  check("comment follows code that was re-wrapped", not long.orphaned and long.range[1] == 1 and long.range[3] == 4)
+  check("its snapshot now holds the new text", long.snapshot:find("items,", 1, true) ~= nil and long.snapshot:find("\n", 1, true) ~= nil)
+  check("an exact match still wins and stays put", not short.orphaned and short.range[1] == 5)
+  vim.cmd("bwipeout!")
+  M._reset()
+
+  -- With the option off, the same reformatting orphans the comment.
+  require("remark.config").options.reattach.ignore_whitespace = false
+  vim.cmd("edit " .. proj .. "/f.lua")
+  st = M.attach(0)
+  check("option off: reformatted code is orphaned", st.threads[1].orphaned == true)
+  require("remark.config").options.reattach.ignore_whitespace = true
+  vim.cmd("bwipeout!")
+  M._reset()
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

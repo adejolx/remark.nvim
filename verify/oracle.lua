@@ -62,10 +62,37 @@ function O.occurrences(lines, snap)
   return out
 end
 
---- SPEC for relocation: the occurrence whose start row is nearest `old_row`, or nil when there is
---- none or when two or more occurrences are equally near (never guess).
-function O.expected_relocation(lines, snap, old_row)
+local function is_ws(c) return c == " " or c == "\t" or c == "\r" or c == "\n" end
+
+--- `text` without any whitespace (space, tab, CR, line break).
+function O.strip(text)
+  local out = {}
+  for i = 1, #text do
+    local c = text:sub(i, i)
+    if not is_ws(c) then out[#out + 1] = c end
+  end
+  return table.concat(out)
+end
+
+--- Whitespace-insensitive occurrences: every range that begins and ends on a non-whitespace
+--- character and whose text, with whitespace removed, equals `snap` with whitespace removed. Nothing
+--- counts when that text is empty or shorter than `min` characters.
+function O.loose_occurrences(lines, snap, min)
+  local out, want = {}, O.strip(snap)
+  if #want == 0 or #want < min then return out end
+  for _, r in ipairs(O.ranges(lines)) do
+    local text = O.text_between(lines, r)
+    if #text > 0 and not is_ws(text:sub(1, 1)) and not is_ws(text:sub(-1)) and O.strip(text) == want then out[#out + 1] = r end
+  end
+  return out
+end
+
+--- SPEC for relocation: among the exact occurrences, or, when there are none, the whitespace-
+--- insensitive ones, the one whose start row is nearest `old_row`; nil when there is none or when two
+--- or more are equally near (never guess). `min` is the whitespace-insensitive length threshold.
+function O.expected_relocation(lines, snap, old_row, min)
   local occ = O.occurrences(lines, snap)
+  if #occ == 0 and min then occ = O.loose_occurrences(lines, snap, min) end
   if #occ == 0 then return nil end
   local best = math.huge
   for _, r in ipairs(occ) do best = math.min(best, math.abs(r[1] - old_row)) end
@@ -79,9 +106,9 @@ end
 
 --- SPEC for re-attaching a stored thread {range = r, snapshot = snap} to a buffer:
 --- keep the stored range if it is still valid and still holds the snapshot; otherwise relocate.
-function O.expected_attach(lines, r, snap)
+function O.expected_attach(lines, r, snap, min)
   if O.valid(lines, r) and O.text_between(lines, r) == snap then return r end
-  return O.expected_relocation(lines, snap, r[1])
+  return O.expected_relocation(lines, snap, r[1], min)
 end
 
 function O.same(a, b)

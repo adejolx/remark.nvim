@@ -6,6 +6,10 @@ M.defaults = {
   debounce_ms = 300,
   date_format = "%Y-%m-%d %H:%M",
   show_resolved = true,
+  -- How a comment finds its code again when the exact text is gone. With ignore_whitespace, code that was
+  -- only re-indented, re-wrapped or respaced still matches, as long as at least min_chars characters
+  -- other than whitespace are being matched (short snippets like `end` are too common to trust).
+  reattach = { ignore_whitespace = true, min_chars = 8 },
   filter = function(_) return true end,
   sign = { enabled = true, text = "◆", resolved = "✓", priority = 20 },
   sidebar = { position = "right", width = 48, focus = false, show_snippet = true },

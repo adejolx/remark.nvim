@@ -26,6 +26,7 @@ This is the "small scope hypothesis": most bugs show up on small inputs. Within 
 | 5 | Saving and reloading returns any comment or snapshot text unchanged, including quotes, backslashes, newlines, tabs, multibyte characters and invalid UTF-8. The one exception is that NUL bytes are removed from comment text. |
 | 6 | End to end through the real code path (add, save to disk, file changes while closed, reopen): for every old buffer, every range and every new buffer, the thread is kept in place (range still valid and still holding its text), moved to the nearest unique occurrence, or orphaned. It is never attached to text that differs from its snapshot. |
 | 7 | Hostile or corrupt storage files never crash the plugin. Every field of a thread and of its comments, the thread list and the file map is replaced by every junk value (wrong types, null, fractions, negatives, huge numbers, newlines, NUL, empty or duplicate ids). Each variant is loaded, attached, shown in the sidebar and float, listed and summarised without error, and whatever survives loading satisfies the invariants the rest of the plugin relies on. |
+| 8 | `find_loose` returns exactly the ranges that start and end on a non-whitespace character and whose text equals the snapshot once whitespace is removed, and `relocate` uses them only when there is no exact occurrence (an exact tie still orphans). With the option off, nothing is found. The reload property (6) is checked against the same spec, so a thread re-attached this way holds the same code up to whitespace and has its snapshot updated. |
 
 ## Running
 
@@ -50,3 +51,4 @@ Run it from the repository root. It exits non-zero on any failure.
 - **Larger inputs.** Bounds are small. Large files, long lines and many threads are not enumerated.
 - **Concurrency.** Two Neovim instances writing the same project file at once are not modelled. The last write wins.
 - **Rename and move.** Threads are keyed by relative path and are lost when a file is renamed, by design.
+- **Real-world formatters.** The whitespace rule is verified on tiny buffers over `a`, `b`, spaces and line breaks. The minimum length (8 by default) is exercised in the smoke test, not enumerated.
