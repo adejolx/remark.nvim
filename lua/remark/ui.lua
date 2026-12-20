@@ -69,7 +69,7 @@ function M.float(threads)
   for _, l in ipairs(lines) do height = height + math.max(1, math.ceil(vim.fn.strdisplaywidth(l) / width)) end
   height = math.min(height, o.float.max_height, vim.o.lines - 6)
 
-  local win = api.nvim_open_win(buf, true, {
+  local win_opts = {
     relative = "cursor",
     row = 1,
     col = 0,
@@ -79,29 +79,31 @@ function M.float(threads)
     border = o.float.border,
     title = " Remark ",
     title_pos = "left",
-    footer = " q close ",
-    footer_pos = "right",
-  })
+  }
+  local hint = config.hint("float", "close", "close")
+  if hint then win_opts.footer, win_opts.footer_pos = " " .. hint .. " ", "right" end
+  local win = api.nvim_open_win(buf, true, win_opts)
   vim.wo[win].wrap = true
   vim.wo[win].linebreak = true
 
   local function close()
     if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
   end
-  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true })
-  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true })
+  for _, lhs in ipairs(config.keys("float", "close")) do
+    vim.keymap.set("n", lhs, close, { buffer = buf, nowait = true })
+  end
   api.nvim_create_autocmd("WinLeave", { buffer = buf, once = true, callback = close })
   return buf, win
 end
 
--- Multi-line input in a small float. <C-s> saves, q / <Esc> (normal) cancels.
+-- Multi-line input in a small float. Save and cancel keys come from buffer_keymaps.input.
 function M.input(opts, cb)
   local o = config.options.float
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].filetype = "markdown"
   if opts.initial then api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(opts.initial, "\n", { plain = true })) end
-  local win = api.nvim_open_win(buf, true, {
+  local win_opts = {
     relative = "cursor",
     row = 1,
     col = 0,
@@ -111,9 +113,13 @@ function M.input(opts, cb)
     border = o.border,
     title = " " .. opts.title .. " ",
     title_pos = "left",
-    footer = " <C-s> save · q cancel ",
-    footer_pos = "right",
+  }
+  local hints = vim.tbl_filter(function(h) return h end, {
+    config.hint("input", "save", "save"),
+    config.hint("input", "cancel", "cancel"),
   })
+  if #hints > 0 then win_opts.footer, win_opts.footer_pos = " " .. table.concat(hints, " · ") .. " ", "right" end
+  local win = api.nvim_open_win(buf, true, win_opts)
   vim.wo[win].wrap = true
   local done = false
   local function finish(submit)
@@ -127,9 +133,8 @@ function M.input(opts, cb)
   local function map(modes, lhs, submit)
     vim.keymap.set(modes, lhs, function() finish(submit) end, { buffer = buf, nowait = true })
   end
-  map({ "n", "i" }, "<C-s>", true)
-  map("n", "q", false)
-  map("n", "<Esc>", false)
+  for _, lhs in ipairs(config.keys("input", "save")) do map({ "n", "i" }, lhs, true) end
+  for _, lhs in ipairs(config.keys("input", "cancel")) do map("n", lhs, false) end
   vim.cmd("startinsert!")
 end
 

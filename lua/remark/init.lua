@@ -426,8 +426,13 @@ local subcommands = {
 
 function M.complete() return vim.tbl_keys(subcommands) end
 
+-- Lazy init for commands and <Plug> mappings used before setup(): autocmds on, no default keymaps.
+function M._ensure()
+  if not configured then M.setup({ keymaps = false }) end
+end
+
 function M.command(o)
-  if not configured then M.setup() end
+  M._ensure()
   local fn = subcommands[o.fargs[1] or "show"]
   if not fn then return notify("unknown subcommand: " .. tostring(o.fargs[1]), vim.log.levels.ERROR) end
   fn(o)

@@ -11,3 +11,18 @@ end, {
     if line:match("^%S+%s+%S*$") then return require("remark").complete() end
   end,
 })
+
+-- <Plug> mappings for custom keymaps, e.g.
+--   vim.keymap.set({ "n", "x" }, "<leader>c", "<Plug>(remark-add)")
+local function plug(name, modes, fn)
+  vim.keymap.set(modes, "<Plug>(remark-" .. name .. ")", function()
+    local remark = require("remark")
+    remark._ensure()
+    fn(remark)
+  end, { desc = "Remark: " .. name })
+end
+plug("add", "n", function(r) r.add_lines() end)
+plug("add", "x", function(r) r.add_visual() end)
+for _, name in ipairs({ "sidebar", "show", "reply", "edit", "resolve", "delete", "next", "prev", "list", "toggle", "prune" }) do
+  plug(name, "n", function(r) r[name]() end)
+end

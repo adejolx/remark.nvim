@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `buffer_keymaps` option: configure the keys inside the sidebar, input float and thread float.
+- `<Plug>(remark-...)` mappings for building custom keymaps without `setup()` keymaps.
+- Commands and `<Plug>` mappings used before `setup()` no longer install the default keymaps.
+- Sidebar keys follow `setup()` changes the next time it opens.
+
 ## 0.1.0
 
 Initial release.

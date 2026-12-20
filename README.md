@@ -89,6 +89,11 @@ require('remark').setup {
   float = { border = 'rounded', max_width = 72, max_height = 24, input_width = 60, input_height = 8 },
 
   highlights = {},                                    -- see below
+  buffer_keymaps = {                                  -- keys inside Remark's own windows
+    sidebar = { close = 'q', jump = '<CR>', reply = 'r', edit = 'e', resolve = 'x', delete = 'd', refresh = 'R' },
+    input = { save = '<C-s>', cancel = { 'q', '<Esc>' } },
+    float = { close = { 'q', '<Esc>' } },
+  },
   keymaps = {
     add = '<leader>ma',
     sidebar = '<leader>ms',
@@ -108,6 +113,32 @@ require('remark').setup {
 - `keymaps = false` binds nothing. Set a single entry to `false` to drop just that key.
 - `sidebar.focus = true` moves the cursor into the sidebar when it opens.
 - `virt_text.enabled = true` adds an inline preview of the first comment at the end of the commented line.
+
+### Keymaps
+
+There are three ways to change keys, from lightest to fullest:
+
+```lua
+-- 1. Rebind or drop individual global keys
+keymaps = { add = '<leader>cc', delete = false }
+
+-- 2. Bind nothing, and map the <Plug> mappings yourself
+keymaps = false
+-- (elsewhere)
+vim.keymap.set({ 'n', 'x' }, '<leader>cc', '<Plug>(remark-add)')
+vim.keymap.set('n', '<leader>cs', '<Plug>(remark-sidebar)')
+
+-- 3. Change the keys inside the sidebar and floats
+buffer_keymaps = {
+  sidebar = { close = { 'q', '<C-c>' }, jump = '<CR>', delete = false },
+  input = { save = '<C-s>', cancel = '<Esc>' },
+  float = { close = 'q' },
+}
+```
+
+- In `buffer_keymaps`, each action takes one key, a list of keys, or `false` to disable it. A list replaces the default list. It doesn't add to it. `buffer_keymaps = false` disables them all, so make sure you can still close the windows.
+- The key hints in the float footers follow your configuration.
+- `<Plug>` mappings: `(remark-add)` (normal and visual), `(remark-sidebar)`, `(remark-show)`, `(remark-reply)`, `(remark-edit)`, `(remark-resolve)`, `(remark-delete)`, `(remark-next)`, `(remark-prev)`, `(remark-list)`, `(remark-toggle)`, `(remark-prune)`. They exist as soon as the plugin loads, with or without `setup()`.
 
 ### Highlights
 

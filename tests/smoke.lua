@@ -105,5 +105,37 @@ vim.cmd("edit " .. file)
 st = M.attach(0)
 check("duplicate matches pick nearest or orphan on tie", #anchor.find_all(0, "local b = 2\nlocal c") == 2)
 
+-- configurable keys
+vim.cmd("runtime plugin/remark.lua")
+check("<Plug> mappings exist", vim.fn.maparg("<Plug>(remark-add)", "x") ~= "" and vim.fn.maparg("<Plug>(remark-sidebar)", "n") ~= "")
+M._reset()
+M.setup({
+  storage = tmp .. "/store",
+  keymaps = { add = "<leader>zz", sidebar = "<leader>zs", show = false },
+  buffer_keymaps = {
+    sidebar = { close = "<C-q>", jump = false },
+    input = { cancel = { "<C-c>" } },
+    float = { close = "Q" },
+  },
+})
+local cfg = require("remark.config")
+check("custom global keymap bound", vim.fn.maparg("<leader>zz", "n") ~= "" and vim.fn.maparg("<leader>zs", "n") ~= "")
+check("disabled global keymap not bound", vim.fn.maparg("<leader>mo", "n") == "")
+check("string key becomes a list", vim.deep_equal(cfg.keys("float", "close"), { "Q" }))
+check("list override replaces defaults", vim.deep_equal(cfg.keys("input", "cancel"), { "<C-c>" }))
+check("unset action keeps default", vim.deep_equal(cfg.keys("input", "save"), { "<C-s>" }))
+check("false disables an action", #cfg.keys("sidebar", "jump") == 0)
+M.attach(0)
+M.sidebar()
+vim.wait(50)
+local side = vim.api.nvim_win_get_buf(vim.fn.win_findbuf(vim.fn.bufnr("remark://comments"))[1])
+local function buf_map(lhs) return vim.api.nvim_buf_call(side, function() return vim.fn.maparg(lhs, "n", false, true).buffer == 1 end) end
+check("sidebar uses custom close key", buf_map("<C-q>") and not buf_map("q"))
+check("disabled sidebar action has no key", not buf_map("<CR>"))
+check("other sidebar defaults intact", buf_map("r") and buf_map("R"))
+M.sidebar()
+cfg.options.buffer_keymaps = false
+check("buffer_keymaps = false disables all", #cfg.keys("float", "close") == 0)
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

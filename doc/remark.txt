@@ -81,6 +81,12 @@ Every option is optional. Defaults:
       float = { border = "rounded", max_width = 72, max_height = 24,
                 input_width = 60, input_height = 8 },
       highlights = {},
+      buffer_keymaps = {
+        sidebar = { close = "q", jump = "<CR>", reply = "r", edit = "e",
+                    resolve = "x", delete = "d", refresh = "R" },
+        input = { save = "<C-s>", cancel = { "q", "<Esc>" } },
+        float = { close = { "q", "<Esc>" } },
+      },
       keymaps = {
         add = "<leader>ma", sidebar = "<leader>ms", show = "<leader>mo",
         reply = "<leader>mr", edit = "<leader>me", resolve = "<leader>mx",
@@ -102,6 +108,27 @@ Every option is optional. Defaults:
   float           Appearance of the thread and input floats.
   highlights      See |remark-highlights|.
   keymaps         `false` binds nothing; set one entry to `false` to drop it.
+  buffer_keymaps  Keys inside the sidebar, input float and thread float. Each
+                  action takes a key, a list of keys (which replaces the
+                  default list) or `false`. See |remark-keymaps|.
+
+                                                                *remark-keymaps*
+KEYMAPS ~
+
+Rebind or drop global keys with `keymaps = { add = "<leader>cc", delete = false }`.
+Or set `keymaps = false` and use the |<Plug>| mappings, which exist as soon as
+the plugin loads:
+>lua
+    vim.keymap.set({ "n", "x" }, "<leader>cc", "<Plug>(remark-add)")
+    vim.keymap.set("n", "<leader>cs", "<Plug>(remark-sidebar)")
+<
+  <Plug>(remark-add)       (n, x)   <Plug>(remark-sidebar)   <Plug>(remark-show)
+  <Plug>(remark-reply)     <Plug>(remark-edit)      <Plug>(remark-resolve)
+  <Plug>(remark-delete)    <Plug>(remark-next)      <Plug>(remark-prev)
+  <Plug>(remark-list)      <Plug>(remark-toggle)    <Plug>(remark-prune)
+
+Keys inside Remark's own windows are set with `buffer_keymaps`. Float footer
+hints follow the configured keys.
 
 ==============================================================================
 5. HIGHLIGHTS                                                  *remark-highlights*

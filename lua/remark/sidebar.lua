@@ -147,14 +147,27 @@ local function ensure_buf()
   vim.bo[S.buf].filetype = "remark"
   vim.bo[S.buf].modifiable = false
   pcall(api.nvim_buf_set_name, S.buf, "remark://comments")
-  local function map(lhs, fn, desc) vim.keymap.set("n", lhs, fn, { buffer = S.buf, nowait = true, desc = "Remark: " .. desc }) end
-  map("q", M.close, "close sidebar")
-  map("<CR>", jump, "jump to comment")
-  map("r", function() act("reply") end, "reply")
-  map("e", function() act("edit") end, "edit comment")
-  map("x", function() act("resolve") end, "toggle resolved")
-  map("d", function() act("delete") end, "delete thread")
-  map("R", render_now, "refresh")
+end
+
+-- Re-applied on every open so changes made through setup() take effect.
+local function apply_keymaps()
+  for _, lhs in ipairs(S.keys or {}) do pcall(vim.keymap.del, "n", lhs, { buffer = S.buf }) end
+  S.keys = {}
+  local actions = {
+    close = { M.close, "close sidebar" },
+    jump = { jump, "jump to comment" },
+    reply = { function() act("reply") end, "reply" },
+    edit = { function() act("edit") end, "edit comment" },
+    resolve = { function() act("resolve") end, "toggle resolved" },
+    delete = { function() act("delete") end, "delete thread" },
+    refresh = { render_now, "refresh" },
+  }
+  for name, a in pairs(actions) do
+    for _, lhs in ipairs(config.keys("sidebar", name)) do
+      vim.keymap.set("n", lhs, a[1], { buffer = S.buf, nowait = true, desc = "Remark: " .. a[2] })
+      S.keys[#S.keys + 1] = lhs
+    end
+  end
 end
 
 local function set_src(buf)
@@ -182,6 +195,7 @@ function M.open(focus)
   if not core().attach(S.src) then S.src = nil end
 
   ensure_buf()
+  apply_keymaps()
   vim.cmd(("%s %dvsplit"):format(o.position == "left" and "topleft" or "botright", o.width))
   S.win = api.nvim_get_current_win()
   api.nvim_win_set_buf(S.win, S.buf)
