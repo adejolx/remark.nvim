@@ -367,5 +367,35 @@ do
   st.threads[1].snapshot = "b = 2\nlocal c"
 end
 
+do
+  vim.cmd("edit " .. file)
+  local st = M.attach(0)
+  local th = st.threads[1]
+  th.comments[#th.comments + 1] = { author = "x", text = "reply one", ts = os.time() }
+  th.comments[#th.comments + 1] = { author = "x", text = "reply two", ts = os.time() }
+  local orig_select, orig_confirm = vim.ui.select, vim.fn.confirm
+  vim.fn.confirm = function() return 1 end
+  local n = #th.comments
+  vim.ui.select = function(items, _, cb) cb(items[1], 1) end -- the comment that started the thread
+  M.delete(st, th)
+  check("delete removes the starting comment, thread stays", #th.comments == n - 1 and th.comments[1].text == "reply one" and st.threads[1] == th)
+  vim.ui.select = function(items, _, cb) cb(items[2], 2) end
+  M.delete(st, th)
+  check("delete removes a reply", #th.comments == n - 2 and th.comments[1].text == "reply one")
+  vim.ui.select = function(items, _, cb) cb(items[#items], #items) end
+  M.delete(st, th)
+  check("whole-thread choice drops the thread", #st.threads == 0)
+  vim.ui.select, vim.fn.confirm = orig_select, orig_confirm
+
+  local c1 = { id = "a1", author = "u", text = "one", ts = 1 }
+  local c2 = { id = "a2", author = "u", text = "two", ts = 2 }
+  local base = { comments = { c1, c2 } }
+  local merged = store._merge(base, { comments = { c1 } }, { comments = { c1, c2 } })
+  check("merge: a comment we deleted stays deleted", #merged.comments == 1 and merged.comments[1].id == "a1")
+  local edited = vim.tbl_extend("force", c2, { text = "two!" })
+  merged = store._merge(base, { comments = { c1 } }, { comments = { c1, edited } })
+  check("merge: a comment they edited survives our delete", #merged.comments == 2)
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

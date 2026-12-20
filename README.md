@@ -79,7 +79,7 @@ Select text (or put the cursor on a line), press `<leader>ma`, write the comment
 | `<leader>mr`        | Reply                                                   |
 | `<leader>me`        | Edit a comment                                          |
 | `<leader>mx`        | Toggle resolved                                         |
-| `<leader>md`        | Delete a thread                                         |
+| `<leader>md`        | Delete a comment, or the whole thread                   |
 | `]m` / `[m`         | Next / previous comment in the buffer                   |
 | `<leader>ml`        | Put every comment in the project in the quickfix list   |
 | `<leader>mt`        | Show / hide all comment highlights and signs            |

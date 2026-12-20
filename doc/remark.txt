@@ -54,7 +54,7 @@ Sidebar: <CR> jump, r reply, e edit, x resolve, d delete, R refresh, q close.
   reply        Reply to a thread.
   edit         Edit a comment.
   resolve      Toggle a thread's resolved state.
-  delete       Delete a thread (asks for confirmation).
+  delete       Delete a comment or the whole thread (asks for confirmation).
   next, prev   Jump to the next / previous comment.
   list         Put every comment in the project in the quickfix list.
   toggle       Show / hide highlights and signs.

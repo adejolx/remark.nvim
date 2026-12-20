@@ -327,17 +327,42 @@ function M.resolve(st0, t0)
   end)
 end
 
+local function delete_thread(st, t)
+  drop_mark(st, t)
+  for i, x in ipairs(st.threads) do
+    if x == t then
+      table.remove(st.threads, i)
+      break
+    end
+  end
+  touch(st)
+end
+
+--- A thread with one comment is deleted whole. With replies you pick one comment (the first included,
+--- the next then starts the thread) or the whole thread.
 function M.delete(st0, t0)
   with_thread(st0, t0, function(st, t)
-    if vim.fn.confirm("Delete this thread?", "&Yes\n&No", 2) ~= 1 then return end
-    drop_mark(st, t)
-    for i, x in ipairs(st.threads) do
-      if x == t then
-        table.remove(st.threads, i)
-        break
-      end
+    if #t.comments <= 1 then
+      if vim.fn.confirm("Delete this thread?", "&Yes\n&No", 2) ~= 1 then return end
+      return delete_thread(st, t)
     end
-    touch(st)
+    local items = vim.list_extend({}, t.comments)
+    items[#items + 1] = false -- the whole thread
+    vim.ui.select(items, {
+      prompt = "Delete",
+      format_item = function(c)
+        return c and (c.author .. ": " .. c.text:match("^[^\n]*")) or "-- whole thread --"
+      end,
+    }, function(c, idx)
+      if not idx then return end
+      if not c then
+        if vim.fn.confirm("Delete the whole thread?", "&Yes\n&No", 2) ~= 1 then return end
+        return delete_thread(st, t)
+      end
+      if vim.fn.confirm("Delete this comment?", "&Yes\n&No", 2) ~= 1 then return end
+      table.remove(t.comments, idx)
+      refresh(st, t)
+    end)
   end)
 end
 

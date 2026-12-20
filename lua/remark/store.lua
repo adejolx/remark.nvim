@@ -153,7 +153,7 @@ local function atomic_write(path, json)
 end
 
 --- Three-way merge of one thread. `base` is what we last read or wrote, `ours` is our current version
---- and `theirs` is what is on disk now. Comments are united by id (our edits to a comment win over the
+--- and `theirs` is what is on disk now. Comments are united by id (one we deleted stays deleted unless they changed it) (our edits to a comment win over the
 --- disk copy, otherwise theirs stands); `resolved` takes whichever side changed it, ours if both; the
 --- range, snapshot and file are ours, because only this instance knows where the text is in its buffer.
 function M._merge(base, ours, theirs)
@@ -162,10 +162,16 @@ function M._merge(base, ours, theirs)
 
   local base_by = {}
   for _, c in ipairs(base.comments) do base_by[c.id] = c end
+  local ours_has = {}
+  for _, c in ipairs(ours.comments) do ours_has[c.id] = true end
   local by, list = {}, {}
   for _, c in ipairs(theirs.comments) do
-    by[c.id] = c
-    list[#list + 1] = c.id
+    -- We deleted it and nobody changed it since: stay deleted. If they edited it, it survives.
+    local gone = base_by[c.id] and not ours_has[c.id] and vim.deep_equal(c, base_by[c.id])
+    if not gone then
+      by[c.id] = c
+      list[#list + 1] = c.id
+    end
   end
   for _, c in ipairs(ours.comments) do
     if not by[c.id] then

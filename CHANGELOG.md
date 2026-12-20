@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Delete a single comment, including the one that started a thread: `:Remark delete` on a thread with replies asks which comment, or the whole thread. A deleted comment stays deleted when several Neovim instances merge, unless the other instance changed it.
 - `:Remark export [all] [path]` writes the project's open threads (or all) as markdown with file, line, code and replies, so coding agents and other tools can read them.
 - Closing the last code window of a tab, or `:bdelete` on the buffer the sidebar describes, closes the sidebar too. If another buffer is still open it takes the window; otherwise Neovim exits instead of being left on a lone sidebar.
 - Several Neovim instances can work on one project. Each comment thread is now its own file, instances only write the threads they changed, and threads changed in both places are merged (comments from both sides are kept). Changes made elsewhere appear on focus or buffer switch. Stores from earlier versions are converted automatically.
