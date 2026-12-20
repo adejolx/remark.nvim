@@ -4,6 +4,7 @@ local store = require("remark.store")
 local anchor = require("remark.anchor")
 local ui = require("remark.ui")
 local sidebar = require("remark.sidebar")
+local moved = require("remark.moved")
 
 local M = {}
 
@@ -89,6 +90,22 @@ local function sync(st, with_snapshots)
   if changed then touch(st) end
 end
 
+-- A file with no comments of its own may be an existing file that was renamed or moved: take over the
+-- comments of the one dead entry whose text it contains.
+local function adopt_moved(st)
+  local busy = {}
+  for _, other in pairs(states) do
+    if other.proj == st.proj then busy[other.rel] = true end
+  end
+  local from = moved.find_source(st.proj, st.rel, st.buf, busy)
+  if not from then return end
+  local old = st.proj.files[from]
+  for _, t in ipairs(old) do st.threads[#st.threads + 1] = t end
+  st.proj.files[from] = nil
+  store.touch(st.proj)
+  notify(("moved %d comment thread(s) here from %s"):format(#old, from))
+end
+
 function M.attach(buf)
   buf = (buf == nil or buf == 0) and api.nvim_get_current_buf() or buf
   if states[buf] then return states[buf] end
@@ -106,6 +123,7 @@ function M.attach(buf)
   end
   local st = { buf = buf, proj = proj, rel = rel, threads = threads, marks = {}, by_mark = {} }
   states[buf] = st
+  if #threads == 0 then adopt_moved(st) end
   for _, t in ipairs(threads) do
     -- One bad thread must never stop the buffer from opening.
     if not pcall(place, st, t, true) then t.orphaned = true end

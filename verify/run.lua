@@ -19,9 +19,9 @@ config.setup({ storage = tmp .. "/store", keymaps = false })
 
 local ALPHA = { "a", "b", "\n" }
 local BOUNDS = {
-  quick = { find = { 5, 3 }, matches = { 3, 2 }, relocate = { 5, 3 }, chars = 3, store = 2, reload = { 3, 4 } },
-  deep = { find = { 7, 4 }, matches = { 4, 2 }, relocate = { 6, 4 }, chars = 4, store = 3, reload = { 4, 5 } },
-  mutant = { find = { 4, 2 }, matches = { 2, 1 }, relocate = { 4, 2 }, chars = 2, store = 1, reload = { 2, 3 } },
+  quick = { find = { 5, 3 }, matches = { 3, 2 }, relocate = { 5, 3 }, chars = 3, store = 2, reload = { 3, 4 }, moved = { 3, 3 } },
+  deep = { find = { 7, 4 }, matches = { 4, 2 }, relocate = { 6, 4 }, chars = 4, store = 3, reload = { 4, 5 }, moved = { 4, 4 } },
+  mutant = { find = { 4, 2 }, matches = { 2, 1 }, relocate = { 4, 2 }, chars = 2, store = 1, reload = { 2, 3 }, moved = { 2, 2 } },
 }
 
 local function show(x) return vim.inspect(x, { newline = " ", indent = "" }) end
@@ -299,7 +299,98 @@ props.robust = function()
   return n, bad
 end
 
-local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload" }
+-- P8  Renamed or moved files keep their comments. A file with no comments of its own takes over a
+--     dead stored entry (path gone from disk, not open) exactly when every comment's text occurs in
+--     it, with enough non-blank text to be convincing, and exactly one entry qualifies. Then each
+--     comment is placed as on any reload. With the old file still on disk, or two matching dead
+--     entries, nothing moves.
+props.moved = function(b)
+  local mv = require("remark.moved")
+  local root = tmp .. "/m"
+  vim.fn.mkdir(root, "p")
+  local buf = api.nvim_create_buf(true, false)
+  api.nvim_buf_set_name(buf, root .. "/new.lua")
+  local saved, old_notify = mv.min_evidence, vim.notify
+  mv.min_evidence = 1
+  vim.notify = function() end
+  local n, bad = 0, nil
+
+  local function entry(r, snap)
+    return { id = "t", range = { r[1], r[2], r[3], r[4] }, snapshot = snap, comments = { { author = "me", text = "c", ts = 1 } } }
+  end
+  local function fresh(entries)
+    core._reset()
+    local p = store.project(root)
+    for rel, thread in pairs(entries) do p.files[rel] = { thread } end
+    return p
+  end
+
+  local news = O.strings(ALPHA, b.moved[2])
+  for _, old in ipairs(O.strings(ALPHA, b.moved[1])) do
+    local l0 = O.lines(old)
+    for _, r in ipairs(O.ranges(l0)) do
+      local snap = O.text_between(l0, r)
+      for _, new in ipairs(news) do
+        local l1 = O.lines(new)
+        local qualifies = O.nonblank(snap) >= 1 and #O.occurrences(l1, snap) >= 1
+        local function check(label, p, st, expect_move)
+          n = n + 1
+          local moved_away = p.files["old.lua"] == nil
+          if moved_away ~= expect_move then
+            return ("moved[%s]: old=%s range=%s new=%s expected move=%s got move=%s"):format(label, show(old), show(r), show(new), tostring(expect_move), tostring(moved_away))
+          end
+          if expect_move then
+            local th = st.threads[1]
+            local got = th and not th.orphaned and core._live(st, th) or nil
+            local want = O.expected_attach(l1, r, snap)
+            if not th or not O.same(got, want) then
+              return ("moved[%s]: old=%s range=%s new=%s\n    got  %s\n    want %s"):format(label, show(old), show(r), show(new), show(got), show(want))
+            end
+          elseif #st.threads ~= 0 then
+            return ("moved[%s]: comments appeared without a move (old=%s new=%s)"):format(label, show(old), show(new))
+          end
+        end
+
+        -- A: the old file is gone.
+        os.remove(root .. "/old.lua")
+        local p = fresh({ ["old.lua"] = entry(r, snap) })
+        api.nvim_buf_set_lines(buf, 0, -1, false, l1)
+        bad = check("gone", p, core.attach(buf), qualifies)
+        if bad then goto done end
+
+        -- B: the old file still exists, so this is a copy, not a rename.
+        vim.fn.writefile({ "x" }, root .. "/old.lua")
+        p = fresh({ ["old.lua"] = entry(r, snap) })
+        api.nvim_buf_set_lines(buf, 0, -1, false, l1)
+        n = n + 1
+        local st = core.attach(buf)
+        if p.files["old.lua"] == nil or #st.threads ~= 0 then
+          bad = ("moved[copy]: comments moved although old file exists (old=%s range=%s new=%s)"):format(show(old), show(r), show(new))
+          goto done
+        end
+
+        -- C: two dead entries qualify equally, so it is ambiguous.
+        os.remove(root .. "/old.lua")
+        p = fresh({ ["old.lua"] = entry(r, snap), ["old2.lua"] = entry(r, snap) })
+        api.nvim_buf_set_lines(buf, 0, -1, false, l1)
+        n = n + 1
+        st = core.attach(buf)
+        if p.files["old.lua"] == nil or p.files["old2.lua"] == nil or #st.threads ~= 0 then
+          bad = ("moved[ambiguous]: moved despite two candidates (old=%s range=%s new=%s)"):format(show(old), show(r), show(new))
+          goto done
+        end
+      end
+    end
+  end
+  ::done::
+  mv.min_evidence = saved
+  vim.notify = old_notify
+  os.remove(root .. "/old.lua")
+  core._reset()
+  return n, bad
+end
+
+local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload", "moved" }
 local TITLE = {
   find_all = "find_all / snapshot match the oracle",
   matches = "matches accepts exactly valid ranges holding the text",
@@ -308,6 +399,7 @@ local TITLE = {
   store = "persistence round-trips any text",
   robust = "corrupt or hostile storage files never crash it",
   reload = "reload: kept / relocated / orphaned, never mis-attached",
+  moved = "renamed files take their comments, copies and ties don't",
 }
 
 local function run(bounds, only)
@@ -367,6 +459,32 @@ local mutants = {
   { "stored data is trusted without validation", { robust = 1 }, function()
     store.sanitize = function(files) return files, 0 end
   end },
+  { "comments move even though the old file still exists", { moved = 1 }, function()
+    local anchor_ = anchor
+    require("remark.moved").find_source = function(proj, rel, buf)
+      for other, threads in pairs(proj.files) do
+        local all = other ~= rel and #threads > 0
+        for _, t in ipairs(threads) do all = all and #anchor_.find_all(buf, t.snapshot) > 0 end
+        if all then return other end
+      end
+    end
+  end },
+  { "comments move on an ambiguous match", { moved = 1 }, function()
+    require("remark.moved").find_source = function(proj, rel, buf)
+      for other, threads in pairs(proj.files) do
+        local all = other ~= rel and #threads > 0 and not vim.uv.fs_stat(proj.root .. "/" .. other)
+        for _, t in ipairs(threads) do all = all and #anchor.find_all(buf, t.snapshot) > 0 end
+        if all then return other end
+      end
+    end
+  end },
+  { "comments move without their text being found", { moved = 1 }, function()
+    require("remark.moved").find_source = function(proj, rel)
+      for other, threads in pairs(proj.files) do
+        if other ~= rel and #threads > 0 and not vim.uv.fs_stat(proj.root .. "/" .. other) then return other end
+      end
+    end
+  end },
   { "end_excl ignores multibyte characters", { end_excl = 1 }, function()
     anchor.end_excl = function(line, ec)
       if #line == 0 then return 0 end
@@ -393,6 +511,7 @@ local function main()
     print("\n== mutation check: each broken variant must be caught ==")
     local originals = { find_all = anchor.find_all, matches = anchor.matches, relocate = anchor.relocate, end_excl = anchor.end_excl }
     local sanitize = store.sanitize
+    local find_source = require("remark.moved").find_source
     for _, m in ipairs(mutants) do
       m[3]()
       local caught
@@ -401,6 +520,7 @@ local function main()
       end
       for k, v in pairs(originals) do anchor[k] = v end
       store.sanitize = sanitize
+      require("remark.moved").find_source = find_source
       print(("%s  %s%s"):format(caught and "KILLED " or "MISSED ", m[1], caught and ("  (caught by " .. caught .. ")") or ""))
       if not caught then failed = failed + 1 end
     end

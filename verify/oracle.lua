@@ -84,6 +84,16 @@ function O.expected_attach(lines, r, snap)
   return O.expected_relocation(lines, snap, r[1])
 end
 
+--- Count of non-blank characters (independent of the plugin's own counting).
+function O.nonblank(text)
+  local n = 0
+  for i = 1, #text do
+    local c = text:sub(i, i)
+    if c ~= " " and c ~= "\t" and c ~= "\n" and c ~= "\r" then n = n + 1 end
+  end
+  return n
+end
+
 function O.same(a, b)
   if a == nil or b == nil then return a == b end
   return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]

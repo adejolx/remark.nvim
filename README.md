@@ -5,7 +5,7 @@ Google Docs / Notion-style comments for Neovim. Select code, attach a threaded c
 - **Anchored to text, not line numbers.** Each thread is a single extmark, so Neovim moves it as you edit. There are no `TextChanged` autocmds and no per-keystroke work.
 - **Threads.** Reply, edit, resolve and delete. Resolved threads dim, or hide entirely.
 - **Sidebar.** A split listing every thread in the current buffer. It follows the file you're in and scrolls to the thread under your cursor.
-- **Survives restarts.** Threads are saved per project as JSON, written asynchronously and debounced. If a file changes on disk while it's closed, comments re-attach to their text when it can be found, and are marked orphaned when it can't.
+- **Survives restarts, edits and renames.** Threads are saved per project as JSON, written asynchronously and debounced. If a file changes on disk while it's closed, comments re-attach to their text when it can be found, and are marked orphaned when it can't. If a file is renamed or moved, its comments follow it.
 - **Lazy.** Buffers attach on `BufWinEnter`. Files you never open cost nothing.
 - **Customizable.** Signs, sidebar placement, float styling, keymaps and every highlight group.
 
@@ -202,7 +202,7 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 
 ## Limitations
 
-- Renaming or moving a file loses its threads. They are keyed by relative path.
+- Renames and moves are followed by content, not by watching the file system. Comments move automatically only when every comment's text is found in the new file, the old path is gone, there is enough non-blank text to be sure (20 characters across the file's comments), and no other missing file matches equally well. Otherwise they stay with the old path. A file that was renamed and heavily edited, or whose comments are all on very short snippets, keeps its old comments rather than risk attaching them to the wrong file.
 - Comments are not shared between machines or people. Copy the JSON file if you want to move them.
 - Two Neovim instances editing the same project don't merge: the last one to save wins, and the other's new comments are lost. Saves never corrupt the file.
 - Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.

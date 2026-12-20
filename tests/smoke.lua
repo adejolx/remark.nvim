@@ -150,5 +150,36 @@ local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
 check("checkhealth lists storage directory", health:find(tmp .. "/store", 1, true) ~= nil)
 check("checkhealth maps project root to its file", health:find(tmp, 1, true) ~= nil and health:find("thread(s)", 1, true) ~= nil)
 
+-- renamed / moved files keep their comments (real files, real rename on disk)
+do
+  local proj = tmp .. "/rename"
+  vim.fn.mkdir(proj .. "/.git", "p")
+  vim.fn.mkdir(proj .. "/lib", "p")
+  vim.fn.writefile({ "local function compute_total(items)", "  return #items * 2", "end" }, proj .. "/a.lua")
+  M._reset()
+  vim.cmd("edit " .. proj .. "/a.lua")
+  M.add(0, { 0, 0, 1, 20 }, "why times two?")
+  store.flush_all()
+  vim.cmd("bwipeout!")
+  M._reset()
+  os.rename(proj .. "/a.lua", proj .. "/lib/renamed.lua")
+  local notices = {}
+  local real_notify = vim.notify
+  vim.notify = function(m) notices[#notices + 1] = m end
+  vim.cmd("edit " .. proj .. "/lib/renamed.lua")
+  local st = M.attach(0)
+  vim.notify = real_notify
+  check("comments follow a file moved into another directory", st and #st.threads == 1 and st.threads[1].comments[1].text == "why times two?" and #marks() == 1)
+  check("the move is announced", notices[1] ~= nil and notices[1]:find("a.lua", 1, true) ~= nil)
+  store.flush_all()
+  vim.cmd("bwipeout!")
+  M._reset()
+  vim.cmd("edit " .. proj .. "/lib/renamed.lua")
+  st = M.attach(0)
+  check("moved comments persist under the new path", st and #st.threads == 1)
+  vim.cmd("bwipeout!")
+  M._reset()
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

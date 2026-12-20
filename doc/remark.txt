@@ -193,6 +193,9 @@ of the commented code, so treat it like swap and undo files.
 
 Data is stored in `stdpath("data")/remark/<hash>.json`, keyed by the git root
 (or the file's directory outside a repository) and the path relative to it.
-Renaming a file loses its threads.
+A renamed or moved file takes its comments when every comment's text is found
+in it, the old path no longer exists, there are at least 20 non-blank
+characters of comment text to go on, and no other missing file matches equally
+well. Otherwise the comments stay under the old path.
 
  vim:tw=78:ts=8:ft=help:norl:
