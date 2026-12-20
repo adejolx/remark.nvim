@@ -193,7 +193,8 @@ of the commented code, so treat it like swap and undo files.
 
 Data is stored in `stdpath("data")/remark/<hash>.json`, keyed by the git root
 (or the file's directory outside a repository) and the path relative to it.
-A renamed or moved file takes its comments when every comment's text is found
+Renaming a buffer in Neovim moves its comments at once when the old path is
+gone; `:saveas` leaves them with the original. A file renamed outside takes its comments when every comment's text is found
 in it, the old path no longer exists, there are at least 20 non-blank
 characters of comment text to go on, and no other missing file matches equally
 well. Otherwise the comments stay under the old path.

@@ -181,5 +181,34 @@ do
   M._reset()
 end
 
+-- renaming a buffer in the editor (:file / file managers) keeps its comments
+do
+  local proj = tmp .. "/inedit"
+  vim.fn.mkdir(proj .. "/.git", "p")
+  vim.fn.writefile({ "alpha beta gamma", "second line here" }, proj .. "/one.lua")
+  M._reset()
+  vim.cmd("edit " .. proj .. "/one.lua")
+  local st = M.attach(0)
+  M.add(0, { 0, 0, 0, 5 }, "kept?")
+  -- moved on disk, then the buffer is renamed (what a file manager does)
+  os.rename(proj .. "/one.lua", proj .. "/two.lua")
+  vim.api.nvim_buf_set_name(0, proj .. "/two.lua")
+  check("rename moves comments to the new path", st.rel == "two.lua" and #st.threads == 1 and st.proj.files["one.lua"] == nil and st.proj.files["two.lua"] == st.threads)
+  check("the mark stays on the commented text", #marks() == 1)
+  store.flush_all()
+  vim.cmd("bwipeout!")
+  M._reset()
+  vim.cmd("edit " .. proj .. "/two.lua")
+  check("renamed comments persist", #M.attach(0).threads == 1)
+
+  -- a copy (:saveas) leaves the original's comments with the original
+  vim.cmd("saveas " .. proj .. "/copy.lua")
+  local cst = M.attach(0)
+  check("a copy starts without comments", #cst.threads == 0 and cst.rel == "copy.lua")
+  check("the original keeps its comments", cst.proj.files["two.lua"] and #cst.proj.files["two.lua"] == 1)
+  vim.cmd("bwipeout!")
+  M._reset()
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

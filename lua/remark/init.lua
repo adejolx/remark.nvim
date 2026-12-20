@@ -106,15 +106,49 @@ local function adopt_moved(st)
   notify(("moved %d comment thread(s) here from %s"):format(#old, from))
 end
 
+-- The project root and relative path for a file name.
+local function locate(name)
+  name = vim.fs.normalize(name)
+  local root = vim.fs.root(name, ".git") or vim.fs.dirname(name)
+  return root, name:sub(#root + 2)
+end
+
+-- The buffer was renamed (:file, :saveas, a file manager). If the old path is gone from disk the file
+-- was moved, so its comments move with it. If the old file is still there this is a copy: the comments
+-- stay with the original and the new path starts empty.
+local function on_rename(buf)
+  local st = states[buf]
+  if not st then return end
+  local name = api.nvim_buf_get_name(buf)
+  if name == "" then return end
+  local root, rel = locate(name)
+  if root == st.proj.root and rel == st.rel then return end
+
+  local target = store.project(root)
+  local free = not target.files[rel] or #target.files[rel] == 0
+  local gone = not vim.uv.fs_stat(st.proj.root .. "/" .. st.rel)
+  if not (free and gone) then
+    for _, t in ipairs(st.threads) do drop_mark(st, t) end
+    states[buf] = nil
+    M.attach(buf)
+    sidebar.render()
+    return
+  end
+  st.proj.files[st.rel] = nil
+  target.files[rel] = st.threads
+  store.touch(st.proj)
+  st.proj, st.rel = target, rel
+  store.touch(target)
+  sidebar.render()
+end
+
 function M.attach(buf)
   buf = (buf == nil or buf == 0) and api.nvim_get_current_buf() or buf
   if states[buf] then return states[buf] end
   if not api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then return nil end
   local name = api.nvim_buf_get_name(buf)
   if name == "" or not config.options.filter(buf) then return nil end
-  name = vim.fs.normalize(name)
-  local root = vim.fs.root(name, ".git") or vim.fs.dirname(name)
-  local rel = name:sub(#root + 2)
+  local root, rel = locate(name)
   local proj = store.project(root)
   local threads = proj.files[rel]
   if not threads then
@@ -420,6 +454,7 @@ function M.setup(opts)
       store.flush_all()
     end,
   })
+  api.nvim_create_autocmd("BufFilePost", { group = g, callback = function(a) on_rename(a.buf) end })
   api.nvim_create_autocmd("ColorScheme", { group = g, callback = config.highlights })
   set_keymaps()
   for _, w in ipairs(api.nvim_list_wins()) do M.attach(api.nvim_win_get_buf(w)) end

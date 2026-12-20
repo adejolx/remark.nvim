@@ -202,7 +202,8 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 
 ## Limitations
 
-- Renames and moves are followed by content, not by watching the file system. Comments move automatically only when every comment's text is found in the new file, the old path is gone, there is enough non-blank text to be sure (20 characters across the file's comments), and no other missing file matches equally well. Otherwise they stay with the old path. A file that was renamed and heavily edited, or whose comments are all on very short snippets, keeps its old comments rather than risk attaching them to the wrong file.
+- Renames made inside Neovim (`:file`, a file manager that renames the buffer) move the comments immediately when the old path is gone from disk. `:saveas` makes a copy, so the original keeps its comments. Renames made outside Neovim are followed by content instead.
+- Renames and moves outside Neovim are followed by content, not by watching the file system. Comments move automatically only when every comment's text is found in the new file, the old path is gone, there is enough non-blank text to be sure (20 characters across the file's comments), and no other missing file matches equally well. Otherwise they stay with the old path. A file that was renamed and heavily edited, or whose comments are all on very short snippets, keeps its old comments rather than risk attaching them to the wrong file.
 - Comments are not shared between machines or people. Copy the JSON file if you want to move them.
 - Two Neovim instances editing the same project don't merge: the last one to save wins, and the other's new comments are lost. Saves never corrupt the file.
 - Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.
