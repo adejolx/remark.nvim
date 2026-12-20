@@ -349,5 +349,23 @@ do
   M.sidebar()
 end
 
+do
+  vim.cmd("edit " .. file)
+  local st = M.attach(0)
+  local out = tmp .. "/export/out.md"
+  check("export returns the path", M.export({ fargs = { "export", out } }) == out)
+  local md = table.concat(vim.fn.readfile(out), "\n")
+  local row = st.threads[1] and M._live(st, st.threads[1])[1]
+  check("export names file and live line", row ~= nil and md:find(("## sample.lua:%d-%d"):format(row + 1, row + 2), 1, true) ~= nil)
+  check("export has snapshot and comment", md:find("b = 2\nlocal c", 1, true) ~= nil and md:find("**tester**", 1, true) ~= nil and md:find("why b and c?", 1, true) ~= nil)
+  st.threads[1].resolved = true
+  check("resolved threads are left out", table.concat(M.export_lines(st.proj, false), "\n"):find("sample.lua", 1, true) == nil)
+  check("`all` includes them", table.concat(M.export_lines(st.proj, true), "\n"):find("[resolved]", 1, true) ~= nil)
+  st.threads[1].resolved = false
+  st.threads[1].snapshot = "x ``` y"
+  check("fence outgrows backticks in code", table.concat(M.export_lines(st.proj, false), "\n"):find("````\nx ``` y\n````", 1, true) ~= nil)
+  st.threads[1].snapshot = "b = 2\nlocal c"
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

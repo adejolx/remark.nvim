@@ -59,6 +59,10 @@ Sidebar: <CR> jump, r reply, e edit, x resolve, d delete, R refresh, q close.
   list         Put every comment in the project in the quickfix list.
   toggle       Show / hide highlights and signs.
   prune        Delete orphaned threads.
+  export [all] [path]
+               Write the project's open threads as markdown (add `all` for
+               resolved ones too). Default path is `comments.md` in the project's
+               storage folder; give a path to write elsewhere. For coding agents.
   info         Print where this project's comments are stored.
 
 Comments are stored outside your projects, in one folder per project under
@@ -176,7 +180,7 @@ require("remark").add_lines([{l1}, {l2}, {text}])
     {text}, opens the input float.
 
 Other functions mirror |:Remark|: `sidebar()`, `show()`, `reply()`, `edit()`,
-`resolve()`, `delete()`, `next()`, `prev()`, `list()`, `toggle()`, `prune()`.
+`resolve()`, `delete()`, `next()`, `prev()`, `list()`, `toggle()`, `prune()`, `export()`.
 Functions prefixed with an underscore are internal.
 
 ==============================================================================

@@ -26,6 +26,17 @@ Nothing is written inside your repositories, so comments never show up in `git s
 
 To back up, move or delete comments, copy or remove the folders. Change the location with the `storage` option. Deleting or moving a project folder leaves its folder behind; `:checkhealth remark` flags those.
 
+## Sharing comments with a coding agent
+
+`:Remark export` writes the project's unresolved threads to a markdown file: file and line, the commented code, and the replies. The default is `comments.md` in the project's storage folder (`:Remark info` shows it); pass a path to write elsewhere, and `all` to include resolved threads.
+
+```
+:Remark export                      " storage folder, unresolved only
+:Remark export all ~/notes/r.md     " include resolved, custom path
+```
+
+Point an agent at the file, or in a `CLAUDE.md`: "Open review comments are exported to `<path>`; read them before starting." Comments stay local; nothing is sent anywhere. The export holds copies of your code, so a path inside a repo can end up in `git status`.
+
 ## Security and privacy
 
 - **No network, no external commands.** The plugin never makes a request, spawns a process, or evaluates anything it reads. Comment text is only ever displayed.
@@ -90,6 +101,7 @@ If the cursor is on a line with more than one thread, you're asked which one to 
 :Remark list           quickfix list for the whole project
 :Remark toggle         show / hide highlights and signs
 :Remark prune          delete orphaned threads
+:Remark export [all] [path]   write open threads as markdown (see below)
 :Remark info           show where this project's comments are stored
 ```
 
@@ -162,7 +174,7 @@ buffer_keymaps = {
 
 - In `buffer_keymaps`, each action takes one key, a list of keys, or `false` to disable it. A list replaces the default list. It doesn't add to it. `buffer_keymaps = false` disables them all, so make sure you can still close the windows.
 - The key hints in the float footers follow your configuration.
-- `<Plug>` mappings: `(remark-add)` (normal and visual), `(remark-sidebar)`, `(remark-show)`, `(remark-reply)`, `(remark-edit)`, `(remark-resolve)`, `(remark-delete)`, `(remark-next)`, `(remark-prev)`, `(remark-list)`, `(remark-toggle)`, `(remark-prune)`. They exist as soon as the plugin loads, with or without `setup()`.
+- `<Plug>` mappings: `(remark-add)` (normal and visual), `(remark-sidebar)`, `(remark-show)`, `(remark-reply)`, `(remark-edit)`, `(remark-resolve)`, `(remark-delete)`, `(remark-next)`, `(remark-prev)`, `(remark-list)`, `(remark-toggle)`, `(remark-prune)`, `(remark-export)`. They exist as soon as the plugin loads, with or without `setup()`.
 
 ### Highlights
 

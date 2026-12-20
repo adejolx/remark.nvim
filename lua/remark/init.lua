@@ -405,6 +405,75 @@ function M.list()
   vim.cmd("botright copen")
 end
 
+--- A code fence longer than any backtick run in `s`, so a snapshot can't close it early.
+local function fence(s)
+  local n = 3
+  for run in s:gmatch("`+") do n = math.max(n, #run + 1) end
+  return ("`"):rep(n)
+end
+
+--- The project's threads as markdown, for people and coding agents. Unresolved only unless `all`.
+--- Lines come from the live extmark when the file is open, else the stored range.
+function M.export_lines(proj, all)
+  local live = {}
+  for _, st in pairs(states) do
+    if st.proj == proj then live[st.rel] = st end
+  end
+  local items = {}
+  for rel, threads in pairs(proj.files) do
+    for _, t in ipairs(threads) do
+      if all or not t.resolved then
+        local st = live[rel]
+        items[#items + 1] = { rel = rel, t = t, r = (st and mark_range(st, t)) or t.range }
+      end
+    end
+  end
+  table.sort(items, function(a, b)
+    if a.rel ~= b.rel then return a.rel < b.rel end
+    return a.r[1] < b.r[1]
+  end)
+  local out = { "# Remark comments", "", ("Project: %s"):format(proj.root), ("%d thread(s)"):format(#items), "" }
+  for _, it in ipairs(items) do
+    local t, r = it.t, it.r
+    local span = r[3] > r[1] and ("%d-%d"):format(r[1] + 1, r[3] + 1) or tostring(r[1] + 1)
+    local tags = (t.resolved and " [resolved]" or "") .. (t.orphaned and " [orphaned]" or "")
+    out[#out + 1] = ("## %s:%s%s"):format(it.rel, span, tags)
+    out[#out + 1] = ""
+    if t.snapshot and t.snapshot ~= "" then
+      local f = fence(t.snapshot)
+      out[#out + 1] = f
+      vim.list_extend(out, vim.split(t.snapshot, "\n", { plain = true }))
+      out[#out + 1] = f
+      out[#out + 1] = ""
+    end
+    for _, c in ipairs(t.comments) do
+      local body = vim.split(c.text or "", "\n", { plain = true })
+      out[#out + 1] = ("- **%s** (%s): %s"):format(c.author or "?", os.date(config.options.date_format, c.ts), body[1])
+      for i = 2, #body do out[#out + 1] = "  " .. body[i] end
+    end
+    out[#out + 1] = ""
+  end
+  return out
+end
+
+--- :Remark export [all] [path]. Default path is comments.md in the project's storage folder.
+function M.export(o)
+  local st = M.attach(0)
+  if not st then return notify("buffer can't hold comments", vim.log.levels.WARN) end
+  local all, path = false, nil
+  for _, a in ipairs(o and o.fargs and vim.list_slice(o.fargs, 2) or {}) do
+    if a == "all" then all = true else path = a end
+  end
+  path = path and vim.fn.fnamemodify(vim.fn.expand(path), ":p") or (st.proj.path .. "/comments.md")
+  vim.fn.mkdir(vim.fs.dirname(path), "p", "0700")
+  if vim.fn.writefile(M.export_lines(st.proj, all), path) ~= 0 then
+    return notify("could not write " .. path, vim.log.levels.ERROR)
+  end
+  vim.uv.fs_chmod(path, tonumber("600", 8))
+  notify("exported to " .. path)
+  return path
+end
+
 function M.prune()
   local st = M.attach(0)
   if not st then return end
@@ -536,6 +605,7 @@ local subcommands = {
   end,
   show = M.show, reply = M.reply, edit = M.edit, resolve = M.resolve, delete = M.delete,
   next = M.next, prev = M.prev, list = M.list, toggle = M.toggle, prune = M.prune, sidebar = M.sidebar,
+  export = M.export,
 }
 
 function M.complete() return vim.tbl_keys(subcommands) end
