@@ -47,10 +47,9 @@ function M.check()
   health.info(("%d project(s) with saved comments:"):format(#projects))
   for _, p in ipairs(projects) do
     if p.root then
-      local extra = p.orphaned > 0 and (", %d orphaned"):format(p.orphaned) or ""
-      health.info(("%s: %d thread(s)%s"):format(p.root, p.threads, extra))
-      health.info("    file: " .. p.path .. " (" .. human(p.bytes) .. ")")
-      if not vim.uv.fs_stat(p.root) then health.warn("    project folder no longer exists: " .. p.root, { "Delete the file above if you don't need these comments" }) end
+      health.info(("%s: %d thread(s)"):format(p.root, p.threads))
+      health.info((p.legacy and "    file: " or "    folder: ") .. p.path .. " (" .. human(p.bytes) .. ")")
+      if not vim.uv.fs_stat(p.root) then health.warn("    project folder no longer exists: " .. p.root, { "Delete the folder above if you don't need these comments" }) end
     else
       health.warn("Unreadable file: " .. p.path, { "It isn't valid Remark JSON. Delete or fix it." })
     end

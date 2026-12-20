@@ -5,7 +5,7 @@ Google Docs / Notion-style comments for Neovim. Select code, attach a threaded c
 - **Anchored to text, not line numbers.** Each thread is a single extmark, so Neovim moves it as you edit. There are no `TextChanged` autocmds and no per-keystroke work.
 - **Threads.** Reply, edit, resolve and delete. Resolved threads dim, or hide entirely.
 - **Sidebar.** A split listing every thread in the current buffer. It follows the file you're in and scrolls to the thread under your cursor.
-- **Survives restarts, edits and renames.** Threads are saved per project as JSON, written asynchronously and debounced. If a file changes on disk while it's closed, comments re-attach to their text when it can be found, and are marked orphaned when it can't. If a file is renamed or moved, its comments follow it.
+- **Survives restarts, edits and renames.** Threads are saved as JSON, one file per thread, written asynchronously and debounced. If a file changes on disk while it's closed, comments re-attach to their text when it can be found, and are marked orphaned when it can't. If a file is renamed or moved, its comments follow it.
 - **Lazy.** Buffers attach on `BufWinEnter`. Files you never open cost nothing.
 - **Customizable.** Signs, sidebar placement, float styling, keymaps and every highlight group.
 
@@ -13,26 +13,27 @@ Comments are local to your machine. They are not synced and are not shared with 
 
 ## Where your comments are stored
 
-Comments live outside your projects, in one JSON file per project:
+Comments live outside your projects, in one folder per project, with one small JSON file per comment thread:
 
 ```
-~/.local/share/nvim/remark/<hash-of-project-root>.json     (stdpath('data') .. '/remark')
+~/.local/share/nvim/remark/<hash-of-project-root>/<thread-id>.json     (stdpath('data') .. '/remark')
 ```
 
 Nothing is written inside your repositories, so comments never show up in `git status`. Because filenames are hashed, use these to find them:
 
-- `:Remark info` prints the storage directory, the current project's root and file, and how many comments it holds.
-- `:checkhealth remark` lists every project that has saved comments, with its root, thread count and file.
+- `:Remark info` prints the storage directory, the current project's root and folder, and how many comments it holds.
+- `:checkhealth remark` lists every project that has saved comments, with its root, thread count and folder.
 
-To back up, move or delete comments, copy or remove the files. Change the location with the `storage` option. Deleting or moving a project folder leaves its file behind; `:checkhealth remark` flags those.
+To back up, move or delete comments, copy or remove the folders. Change the location with the `storage` option. Deleting or moving a project folder leaves its folder behind; `:checkhealth remark` flags those.
 
 ## Security and privacy
 
 - **No network, no external commands.** The plugin never makes a request, spawns a process, or evaluates anything it reads. Comment text is only ever displayed.
 - **What is stored.** Comment text, author, timestamps, the project's path, and a copy of the commented code (used to find it again after a file changes). Treat the storage folder like Neovim's swap and undo files. It isn't encrypted.
 - **Permissions.** The folder is created with mode `0700` and files with `0600`. A folder that already exists keeps its permissions, so check it if an older version created it (`chmod 700 ~/.local/share/nvim/remark`).
-- **Untrusted files.** Everything read from disk is validated field by field. A malformed entry is skipped with a notice, never allowed to crash Neovim. A file that can't be parsed is moved aside as `<name>.json.corrupt-<time>` and never overwritten.
+- **Untrusted files.** Everything read from disk is validated field by field. A malformed entry is skipped with a notice, never allowed to crash Neovim. A thread file that can't be read is ignored and never overwritten. A single-file store from an earlier version that can't be parsed is moved aside as `<name>.json.corrupt-<time>`.
 - **Safe writes.** Each save goes to a private temporary file and is renamed into place, so a crash can't leave a half-written file.
+- **Several instances.** Each thread is its own file, and an instance only rewrites the threads it changed. When two instances changed the same thread, comments from both are kept and the other instance's replies, edits and resolves are merged in rather than overwritten. Other instances' changes show up when you focus Neovim or switch buffers, with no restart.
 
 ## Requirements
 
@@ -198,14 +199,14 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 - A thread stores its range and a snapshot of the commented text. While a file is open, the extmark alone keeps it in place.
 - Positions and snapshots are refreshed when you save, and positions again when an unmodified buffer is closed or you quit. Quitting with unsaved edits keeps the positions from before them.
 - When a file is opened and a stored range no longer holds its snapshot (the file changed while it was closed), the plugin searches the buffer for the snapshot and re-attaches to the occurrence nearest the old position. If the text is gone, or two occurrences are equally near, the thread is marked orphaned instead of guessing. Orphans appear in the sidebar and quickfix list with a warning, and `:Remark prune` removes them.
-- Data lives in `stdpath('data')/remark/<hash-of-project-root>.json` (see [Where your comments are stored](#where-your-comments-are-stored)), keyed by the git root (or the file's directory outside a repo) and the file's path relative to it.
+- Data lives in `stdpath('data')/remark/<hash-of-project-root>/` (see [Where your comments are stored](#where-your-comments-are-stored)), keyed by the git root (or the file's directory outside a repo) and the file's path relative to it.
 
 ## Limitations
 
 - Renames made inside Neovim (`:file`, a file manager that renames the buffer) move the comments immediately when the old path is gone from disk. `:saveas` makes a copy, so the original keeps its comments. Renames made outside Neovim are followed by content instead.
 - Renames and moves outside Neovim are followed by content, not by watching the file system. Comments move automatically only when every comment's text is found in the new file, the old path is gone, there is enough non-blank text to be sure (20 characters across the file's comments), and no other missing file matches equally well. Otherwise they stay with the old path. A file that was renamed and heavily edited, or whose comments are all on very short snippets, keeps its old comments rather than risk attaching them to the wrong file.
-- Comments are not shared between machines or people. Copy the JSON file if you want to move them.
-- Two Neovim instances editing the same project don't merge: the last one to save wins, and the other's new comments are lost. Saves never corrupt the file.
+- Comments are not shared between machines or people. Copy the project's folder if you want to move them.
+- Merging is per thread and per comment. If two instances move the same thread's anchor, the one that saves last decides where it sits, and if one instance deletes a thread while another has replied to it, the thread stays with the reply. Edits to one comment's text made at the same moment in two places resolve to the later save. Versions before this one kept a single file per project: it is read and converted on first use and kept as `<hash>.json.migrated`.
 - Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.
 
 ## Tests and verification

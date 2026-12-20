@@ -36,9 +36,12 @@ check("extmark followed insert above", marks()[1][2] == 2)
 
 vim.cmd("write")
 store.flush_all()
-local json = vim.json.decode(table.concat(vim.fn.readfile(vim.fn.glob(tmp .. "/store/*.json")), "\n"))
-check("saved range tracks edit", json.files["sample.lua"][1].range[1] == 2)
-check("snapshot persisted", json.files["sample.lua"][1].snapshot == "b = 2\nlocal c")
+local thread_files = vim.tbl_filter(function(f) return not f:find("project.json", 1, true) end, vim.fn.glob(tmp .. "/store/*/*.json", false, true))
+check("one file per thread", #thread_files == 1)
+local json = vim.json.decode(table.concat(vim.fn.readfile(thread_files[1]), "\n"))
+check("saved file path", json.file == "sample.lua")
+check("saved range tracks edit", json.range[1] == 2)
+check("snapshot persisted", json.snapshot == "b = 2\nlocal c")
 
 vim.api.nvim_win_set_cursor(0, { 4, 0 })
 M.resolve()
@@ -141,7 +144,7 @@ check("buffer_keymaps = false disables all", #cfg.keys("float", "close") == 0)
 vim.cmd("edit " .. file)
 local info = table.concat(M.info_lines(), "\n")
 check("info shows storage directory", info:find(tmp .. "/store", 1, true) ~= nil)
-check("info shows project root and file", info:find("project   : " .. tmp, 1, true) ~= nil and info:find(".json", 1, true) ~= nil)
+check("info shows project root and file", info:find("project   : " .. tmp, 1, true) ~= nil and info:find("folder    : " .. tmp, 1, true) ~= nil)
 check("info shows comment counts", info:find("in this file", 1, true) ~= nil)
 store.flush_all()
 vim.cmd("checkhealth remark")
@@ -207,6 +210,63 @@ do
   check("a copy starts without comments", #cst.threads == 0 and cst.rel == "copy.lua")
   check("the original keeps its comments", cst.proj.files["two.lua"] and #cst.proj.files["two.lua"] == 1)
   vim.cmd("bwipeout!")
+  M._reset()
+end
+
+-- several Neovim instances on one project
+do
+  local proj = tmp .. "/multi"
+  vim.fn.mkdir(proj .. "/.git", "p")
+  vim.fn.writefile({ "alpha line", "beta line", "gamma line" }, proj .. "/m.lua")
+  M._reset()
+  vim.cmd("edit " .. proj .. "/m.lua")
+  local st = M.attach(0)
+  local mine = M.add(0, { 0, 0, 0, 10 }, "first")
+  store.flush_all()
+
+  -- Another instance, started from what is on disk now, replies and adds a thread on the other line.
+  local other = store.open(proj)
+  local theirs = other.files["m.lua"][1]
+  theirs.comments[#theirs.comments + 1] = { id = "other1", author = "them", text = "reply from elsewhere", ts = os.time() }
+  other.files["m.lua"][#other.files["m.lua"] + 1] = { id = "othernew", range = { 1, 0, 1, 9 }, snapshot = "beta line", comments = { { id = "oc1", author = "them", text = "new elsewhere", ts = os.time() } } }
+  other.dirty = true
+  store.flush(other)
+
+  M.pull()
+  check("a reply saved elsewhere appears without reopening", #mine.comments == 2 and mine.comments[2].text == "reply from elsewhere")
+  check("a thread saved elsewhere appears with its mark", #st.threads == 2 and #marks() == 2)
+
+  -- Both change the same thread before either saves: nothing is lost.
+  mine.comments[#mine.comments + 1] = { author = "me", text = "local reply", ts = os.time() }
+  local other2 = store.open(proj)
+  local t2 = other2.files["m.lua"][1]
+  t2.comments[#t2.comments + 1] = { id = "other2", author = "them", text = "second elsewhere", ts = os.time() }
+  other2.dirty = true
+  store.flush(other2)
+  st.proj.dirty = true
+  store.flush(st.proj)
+  local final = store.open(proj)
+  local texts = {}
+  for _, th in ipairs(final.files["m.lua"]) do
+    if th.id == mine.id then
+      for _, c in ipairs(th.comments) do texts[c.text] = true end
+    end
+  end
+  check("simultaneous replies are all kept", texts["first"] and texts["reply from elsewhere"] and texts["local reply"] and texts["second elsewhere"])
+  vim.cmd("bwipeout!")
+  M._reset()
+
+  -- Projects saved as a single file by earlier versions are picked up and converted.
+  local legacy_root = tmp .. "/legacy"
+  vim.fn.mkdir(legacy_root .. "/.git", "p")
+  vim.fn.mkdir(tmp .. "/store", "p")
+  local lf = io.open(store.legacy_path(legacy_root), "w")
+  lf:write(vim.json.encode({ version = 1, root = legacy_root, files = { ["x.lua"] = { { id = "old1", range = { 0, 0, 0, 3 }, snapshot = "abc", comments = { { author = "me", text = "from v1", ts = 5 } } } } } }))
+  lf:close()
+  M._reset()
+  local lp = store.project(legacy_root)
+  check("old single-file storage is read", lp.files["x.lua"] and lp.files["x.lua"][1].comments[1].text == "from v1")
+  check("and converted to per-thread files", vim.uv.fs_stat(lp.path .. "/old1.json") ~= nil and vim.uv.fs_stat(store.legacy_path(legacy_root) .. ".migrated") ~= nil)
   M._reset()
 end
 

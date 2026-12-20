@@ -142,6 +142,45 @@ local function on_rename(buf)
   sidebar.render()
 end
 
+--- Picks up comments other Neovim instances saved since this one last looked, and shows them.
+function M.pull()
+  local seen = {}
+  for _, st in pairs(states) do
+    if not seen[st.proj] then
+      seen[st.proj] = {}
+    end
+    seen[st.proj][st.rel] = true
+  end
+  local any = false
+  for proj, open in pairs(seen) do
+    local ch = store.refresh(proj, open)
+    local function at(rel)
+      for _, st in pairs(states) do
+        if st.proj == proj and st.rel == rel then return st end
+      end
+    end
+    for _, c in ipairs(ch.removed) do
+      local st = at(c.rel)
+      if st then drop_mark(st, c.t) end
+      any = true
+    end
+    for _, c in ipairs(ch.added) do
+      local st = at(c.rel)
+      if st and not pcall(place, st, c.t, true) then c.t.orphaned = true end
+      any = true
+    end
+    for _, c in ipairs(ch.updated) do
+      local st = at(c.rel)
+      if st then
+        drop_mark(st, c.t)
+        place(st, c.t, false)
+      end
+      any = true
+    end
+  end
+  if any then sidebar.render() end
+end
+
 function M.attach(buf)
   buf = (buf == nil or buf == 0) and api.nvim_get_current_buf() or buf
   if states[buf] then return states[buf] end
@@ -150,6 +189,7 @@ function M.attach(buf)
   if name == "" or not config.options.filter(buf) then return nil end
   local root, rel = locate(name)
   local proj = store.project(root)
+  M.pull()
   local threads = proj.files[rel]
   if not threads then
     threads = {}
@@ -455,6 +495,7 @@ function M.setup(opts)
     end,
   })
   api.nvim_create_autocmd("BufFilePost", { group = g, callback = function(a) on_rename(a.buf) end })
+  api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, { group = g, callback = function() M.pull() end })
   api.nvim_create_autocmd("ColorScheme", { group = g, callback = config.highlights })
   set_keymaps()
   for _, w in ipairs(api.nvim_list_wins()) do M.attach(api.nvim_win_get_buf(w)) end
@@ -470,7 +511,7 @@ function M.info_lines()
     local written = vim.uv.fs_stat(st.proj.path) ~= nil
     vim.list_extend(lines, {
       ("  project   : %s"):format(st.proj.root),
-      ("  file      : %s%s"):format(st.proj.path, written and "" or "  (not written yet)"),
+      ("  folder    : %s%s"):format(st.proj.path, written and "" or "  (not written yet)"),
       ("  comments  : %d in this file, %d in this project%s"):format(
         #st.threads, n, orphaned > 0 and (", %d orphaned"):format(orphaned) or ""),
     })
