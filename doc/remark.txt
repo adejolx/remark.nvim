@@ -1,0 +1,163 @@
+*remark.txt*  Anchored, threaded comments on code
+
+==============================================================================
+CONTENTS                                                       *remark-contents*
+
+  1. Introduction ........................ |remark-intro|
+  2. Usage ............................... |remark-usage|
+  3. Commands ............................ |remark-commands|
+  4. Configuration ....................... |remark-config|
+  5. Highlights .......................... |remark-highlights|
+  6. API ................................. |remark-api|
+  7. How it works ........................ |remark-internals|
+
+==============================================================================
+1. INTRODUCTION                                                   *remark-intro*
+
+remark.nvim attaches threaded comments to a line or a selection. Comments
+follow the text as you edit, are saved per project, and are read and managed
+from a sidebar. Comments are local: they are not shared between machines.
+
+Requires Neovim 0.10 or newer. Call |remark.setup()| once to enable it.
+
+==============================================================================
+2. USAGE                                                          *remark-usage*
+
+Select text (or place the cursor on a line), press the "add" key, write the
+comment and press <C-s>. Default keymaps (set `keymaps = false` to disable):
+
+  <leader>ma   (n, x)  comment on the line / selection
+  <leader>ms           toggle the sidebar
+  <leader>mo           float with the thread(s) under the cursor
+  <leader>mr           reply
+  <leader>me           edit a comment
+  <leader>mx           toggle resolved
+  <leader>md           delete a thread
+  ]m  [m               next / previous comment
+  <leader>ml           quickfix list of every comment in the project
+  <leader>mt           show / hide all highlights and signs
+
+Input float: <C-s> saves, q or <Esc> (normal mode) cancels.
+Thread float: q or <Esc> closes.
+Sidebar: <CR> jump, r reply, e edit, x resolve, d delete, R refresh, q close.
+
+==============================================================================
+3. COMMANDS                                                    *remark-commands*
+
+                                                                       *:Remark*
+:Remark {subcommand}
+
+  add [text]   Comment on the current line, or on a range. With text, the
+               comment is created without opening the input float.
+  sidebar      Toggle the sidebar.
+  show         Float with the threads under the cursor.
+  reply        Reply to a thread.
+  edit         Edit a comment.
+  resolve      Toggle a thread's resolved state.
+  delete       Delete a thread (asks for confirmation).
+  next, prev   Jump to the next / previous comment.
+  list         Put every comment in the project in the quickfix list.
+  toggle       Show / hide highlights and signs.
+  prune        Delete orphaned threads.
+
+==============================================================================
+4. CONFIGURATION                                                  *remark-config*
+
+                                                                  *remark.setup()*
+require("remark").setup({opts})
+
+Every option is optional. Defaults:
+>lua
+    require("remark").setup({
+      author = vim.env.USER,
+      storage = vim.fn.stdpath("data") .. "/remark",
+      debounce_ms = 300,
+      date_format = "%Y-%m-%d %H:%M",
+      show_resolved = true,
+      filter = function(buf) return true end,
+      sign = { enabled = true, text = "◆", resolved = "✓", priority = 20 },
+      virt_text = { enabled = false, prefix = "  💬 ", max_width = 40 },
+      sidebar = { position = "right", width = 48, focus = false, show_snippet = true },
+      float = { border = "rounded", max_width = 72, max_height = 24,
+                input_width = 60, input_height = 8 },
+      highlights = {},
+      keymaps = {
+        add = "<leader>ma", sidebar = "<leader>ms", show = "<leader>mo",
+        reply = "<leader>mr", edit = "<leader>me", resolve = "<leader>mx",
+        delete = "<leader>md", next = "]m", prev = "[m",
+        list = "<leader>ml", toggle = "<leader>mt",
+      },
+    })
+<
+  author          Name stamped on new comments.
+  storage         Directory where project JSON files are written.
+  debounce_ms     Delay before changes are written to disk.
+  date_format     |os.date()| format used for comment times.
+  show_resolved   When false, resolved threads are hidden.
+  filter          Called with a buffer number; return false to skip it.
+  sign            Sign-column marker for the first line of a thread.
+  virt_text       Inline end-of-line preview of the first comment.
+  sidebar         `position` ("left" or "right"), `width`, `focus` (enter the
+                  sidebar when it opens) and `show_snippet` (quote the code).
+  float           Appearance of the thread and input floats.
+  highlights      See |remark-highlights|.
+  keymaps         `false` binds nothing; set one entry to `false` to drop it.
+
+==============================================================================
+5. HIGHLIGHTS                                                  *remark-highlights*
+
+Override groups through the `highlights` option. Values are any
+|nvim_set_hl()| definition, including `link`. Overrides are re-applied after
+|:colorscheme|. An override replaces the group's whole definition.
+>lua
+    highlights = {
+      range = { undercurl = true, sp = "#e5c07b" },
+      side_header = { fg = "#7aa2f7", bold = true },
+    }
+<
+  Key                   Group
+  range                 RemarkRange              commented text
+  resolved              RemarkResolved           commented text, resolved
+  sign                  RemarkSign               sign-column marker
+  sign_resolved         RemarkSignResolved       marker, resolved
+  virt_text             RemarkVirtText           inline preview
+  virt_text_resolved    RemarkVirtTextResolved   inline preview, resolved
+  side_header           RemarkSideHeader         sidebar thread header
+  side_author           RemarkSideAuthor         sidebar author
+  side_meta             RemarkSideMeta           sidebar dates / resolved
+  side_snippet          RemarkSideSnippet        sidebar code quote
+
+The groups are defined with `default`, so |nvim_set_hl()| or a colorscheme can
+set them too.
+
+==============================================================================
+6. API                                                              *remark-api*
+
+                                                                *remark.status()*
+require("remark").status([{buf}])
+    Returns "💬 N" for the unresolved threads in {buf} (default: current), or
+    "" if there are none. Intended for a statusline.
+
+                                                               *remark.add_lines()*
+require("remark").add_lines([{l1}, {l2}, {text}])
+    Comment on lines {l1}..{l2} (1-based, default: cursor line). Without
+    {text}, opens the input float.
+
+Other functions mirror |:Remark|: `sidebar()`, `show()`, `reply()`, `edit()`,
+`resolve()`, `delete()`, `next()`, `prev()`, `list()`, `toggle()`, `prune()`.
+Functions prefixed with an underscore are internal.
+
+==============================================================================
+7. HOW IT WORKS                                                *remark-internals*
+
+Each thread is one extmark, so Neovim keeps it attached as text changes.
+A thread also stores a snapshot of the commented text. When a file is opened
+and a stored range no longer holds its snapshot, the buffer is searched for the
+snapshot and the thread re-attaches to the nearest exact match. If the text is
+gone, or two matches are equally near, the thread is marked orphaned.
+
+Data is stored in `stdpath("data")/remark/<hash>.json`, keyed by the git root
+(or the file's directory outside a repository) and the path relative to it.
+Renaming a file loses its threads.
+
+ vim:tw=78:ts=8:ft=help:norl:

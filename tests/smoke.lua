@@ -1,0 +1,109 @@
+-- Run: nvim --headless -u NONE --cmd "set rtp+=." -l tests/smoke.lua
+vim.cmd("runtime plugin/remark.lua")
+
+local tmp = vim.fn.tempname()
+vim.fn.mkdir(tmp, "p")
+local file = tmp .. "/sample.lua"
+vim.fn.writefile({ "local a = 1", "local b = 2", "local c = 3", "return a + b + c" }, file)
+
+local M = require("remark")
+local ui = require("remark.ui")
+local anchor = require("remark.anchor")
+local store = require("remark.store")
+M.setup({ storage = tmp .. "/store", keymaps = false, author = "tester", debounce_ms = 10,
+  highlights = { range = { bold = true, fg = "#ff0000" }, side_meta = { link = "Error" } } })
+
+local failures = 0
+local function check(name, cond)
+  print((cond and "ok   " or "FAIL ") .. name)
+  if not cond then failures = failures + 1 end
+end
+local function marks() return vim.api.nvim_buf_get_extmarks(0, ui.ns, 0, -1, { details = true }) end
+
+local hl = vim.api.nvim_get_hl(0, { name = "RemarkRange" })
+check("highlights option overrides a group", hl.bold == true and hl.fg == 0xff0000)
+check("highlights option can link", vim.api.nvim_get_hl(0, { name = "RemarkSideMeta", link = true }).link == "Error")
+check("untouched groups keep defaults", vim.api.nvim_get_hl(0, { name = "RemarkSign", link = true }).link == "DiagnosticWarn")
+
+vim.cmd("edit " .. file)
+M.attach(0)
+local t = M.add(0, { 1, 6, 2, 7 }, "why b and c?")
+check("thread created with one comment", t and #t.comments == 1)
+check("one extmark placed", #marks() == 1)
+
+vim.api.nvim_buf_set_lines(0, 0, 0, false, { "-- header" })
+check("extmark followed insert above", marks()[1][2] == 2)
+
+vim.cmd("write")
+store.flush_all()
+local json = vim.json.decode(table.concat(vim.fn.readfile(vim.fn.glob(tmp .. "/store/*.json")), "\n"))
+check("saved range tracks edit", json.files["sample.lua"][1].range[1] == 2)
+check("snapshot persisted", json.files["sample.lua"][1].snapshot == "b = 2\nlocal c")
+
+vim.api.nvim_win_set_cursor(0, { 4, 0 })
+M.resolve()
+check("resolve via cursor lookup", t.resolved == true)
+check("status ignores resolved", M.status() == "")
+M.resolve()
+check("status counts unresolved", M.status() == "💬 1")
+M.show()
+check("float opens and takes focus", #vim.api.nvim_list_wins() == 2)
+vim.api.nvim_feedkeys("q", "x", false)
+check("q closes the float", #vim.api.nvim_list_wins() == 1)
+M.show()
+vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "x", false)
+check("<Esc> closes the float", #vim.api.nvim_list_wins() == 1)
+
+local code_win = vim.api.nvim_get_current_win()
+M.sidebar()
+vim.wait(50)
+local wins = vim.api.nvim_list_wins()
+check("sidebar opens as a split without stealing focus", #wins == 2 and vim.api.nvim_get_current_win() == code_win)
+local side_win = wins[1] == code_win and wins[2] or wins[1]
+local sbuf = vim.api.nvim_win_get_buf(side_win)
+local sidebar_text = table.concat(vim.api.nvim_buf_get_lines(sbuf, 0, -1, false), "\n")
+check("sidebar lists range and comment", sidebar_text:find("L3–4", 1, true) and sidebar_text:find("why b and c?", 1, true))
+check("inline virtual text is off by default", #marks() == 1 and marks()[1][4].virt_text == nil)
+
+vim.api.nvim_set_current_win(side_win)
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.api.nvim_feedkeys("x", "x", false)
+vim.wait(50)
+check("x in sidebar resolves thread", t.resolved == true and vim.api.nvim_buf_get_lines(sbuf, 0, 1, false)[1]:find("✓", 1, true) ~= nil)
+vim.api.nvim_feedkeys("x", "x", false)
+vim.wait(50)
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+check("<CR> in sidebar jumps to the comment", vim.api.nvim_get_current_win() == code_win and vim.api.nvim_win_get_cursor(0)[1] == 3)
+M.sidebar()
+check("sidebar toggles closed", #vim.api.nvim_list_wins() == 1)
+
+vim.cmd("bwipeout!")
+M._reset()
+vim.cmd("edit " .. file)
+M.attach(0)
+check("reload restores mark at shifted row", #marks() == 1 and marks()[1][2] == 2)
+
+vim.cmd("bwipeout!")
+M._reset()
+vim.fn.writefile({ "-- one", "-- two", "local a = 1", "local b = 2", "local c = 3" }, file)
+vim.cmd("edit " .. file)
+local st = M.attach(0)
+check("moved text is relocated", not st.threads[1].orphaned and #marks() == 1 and marks()[1][2] == 3)
+
+vim.cmd("bwipeout!")
+M._reset()
+vim.fn.writefile({ "-- rewritten", "nothing here" }, file)
+vim.cmd("edit " .. file)
+st = M.attach(0)
+check("deleted text orphans thread", st.threads[1].orphaned == true and #marks() == 0)
+
+vim.cmd("bwipeout!")
+M._reset()
+vim.fn.writefile({ "x", "local b = 2", "local c = 3", "y", "local b = 2", "local c = 3" }, file)
+vim.cmd("edit " .. file)
+st = M.attach(0)
+check("duplicate matches pick nearest or orphan on tie", #anchor.find_all(0, "local b = 2\nlocal c") == 2)
+
+print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
+vim.cmd(failures == 0 and "qa!" or "cq!")

@@ -1,0 +1,170 @@
+# remark.nvim
+
+Google Docs / Notion-style comments for Neovim. Select code, attach a threaded comment, and the comment stays on that text as you edit. Read and manage everything from a sidebar.
+
+- **Anchored to text, not line numbers.** Each thread is a single extmark, so Neovim moves it as you edit. There are no `TextChanged` autocmds and no per-keystroke work.
+- **Threads.** Reply, edit, resolve and delete. Resolved threads dim, or hide entirely.
+- **Sidebar.** A split listing every thread in the current buffer. It follows the file you're in and scrolls to the thread under your cursor.
+- **Survives restarts.** Threads are saved per project as JSON, written asynchronously and debounced. If a file changes on disk while it's closed, comments re-attach to their text when it can be found, and are marked orphaned when it can't.
+- **Lazy.** Buffers attach on `BufWinEnter`. Files you never open cost nothing.
+- **Customizable.** Signs, inline preview, sidebar placement, float styling, keymaps and every highlight group.
+
+Comments are local to your machine. They are not synced and are not shared with collaborators.
+
+## Requirements
+
+Neovim 0.10 or newer. Developed and tested on 0.13.
+
+## Installation
+
+With the built-in `vim.pack` (Neovim 0.12+):
+
+```lua
+vim.pack.add { 'https://github.com/adejolx/remark.nvim' }
+require('remark').setup {}
+```
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{ 'adejolx/remark.nvim', opts = {} }
+```
+
+`setup()` is required: it registers the autocmds and keymaps.
+
+## Usage
+
+Select text (or put the cursor on a line), press `<leader>ma`, write the comment, and press `<C-s>` to save.
+
+| Key (default)       | Action                                                  |
+| ------------------- | ------------------------------------------------------- |
+| `<leader>ma` (n, x) | Comment on the current line / selection                 |
+| `<leader>ms`        | Toggle the sidebar                                      |
+| `<leader>mo`        | Open the thread(s) under the cursor in a float          |
+| `<leader>mr`        | Reply                                                   |
+| `<leader>me`        | Edit a comment                                          |
+| `<leader>mx`        | Toggle resolved                                         |
+| `<leader>md`        | Delete a thread                                         |
+| `]m` / `[m`         | Next / previous comment in the buffer                   |
+| `<leader>ml`        | Put every comment in the project in the quickfix list   |
+| `<leader>mt`        | Show / hide all comment highlights and signs            |
+
+- **Input float:** `<C-s>` saves; `q` or `<Esc>` (normal mode) cancels.
+- **Thread float:** `q` or `<Esc>` closes it.
+- **Sidebar:** `<CR>` jumps to the comment, `r` reply, `e` edit, `x` resolve, `d` delete, `R` refresh, `q` close.
+
+If the cursor is on a line with more than one thread, you're asked which one to act on.
+
+### Commands
+
+```
+:Remark add [text]     comment on the current line, or on a range (:'<,'>Remark add)
+:Remark sidebar        toggle the sidebar
+:Remark show           float with the threads under the cursor
+:Remark reply | edit | resolve | delete
+:Remark next | prev    jump between comments
+:Remark list           quickfix list for the whole project
+:Remark toggle         show / hide highlights and signs
+:Remark prune          delete orphaned threads
+```
+
+`:Remark add some text` creates the comment directly, without the input float.
+
+## Configuration
+
+Everything is optional. These are the defaults:
+
+```lua
+require('remark').setup {
+  author = vim.env.USER,                              -- name stamped on comments
+  storage = vim.fn.stdpath 'data' .. '/remark',       -- where the JSON is kept
+  debounce_ms = 300,                                  -- delay before writing to disk
+  date_format = '%Y-%m-%d %H:%M',                     -- os.date format
+  show_resolved = true,                               -- false hides resolved threads
+  filter = function(buf) return true end,             -- return false to skip a buffer
+
+  sign = { enabled = true, text = '◆', resolved = '✓', priority = 20 },
+  virt_text = { enabled = false, prefix = '  💬 ', max_width = 40 },   -- inline end-of-line preview
+  sidebar = { position = 'right', width = 48, focus = false, show_snippet = true },
+  float = { border = 'rounded', max_width = 72, max_height = 24, input_width = 60, input_height = 8 },
+
+  highlights = {},                                    -- see below
+  keymaps = {
+    add = '<leader>ma',
+    sidebar = '<leader>ms',
+    show = '<leader>mo',
+    reply = '<leader>mr',
+    edit = '<leader>me',
+    resolve = '<leader>mx',
+    delete = '<leader>md',
+    next = ']m',
+    prev = '[m',
+    list = '<leader>ml',
+    toggle = '<leader>mt',
+  },
+}
+```
+
+- `keymaps = false` binds nothing. Set a single entry to `false` to drop just that key.
+- `sidebar.focus = true` moves the cursor into the sidebar when it opens.
+- `virt_text.enabled = true` adds an inline preview of the first comment at the end of the commented line.
+
+### Highlights
+
+`highlights` takes any [`nvim_set_hl`](https://neovim.io/doc/user/api.html#nvim_set_hl()) definition: colors, `bold`, `italic`, `underline`, `undercurl`, `underdashed`, or `link`. Overrides are re-applied after `:colorscheme`.
+
+```lua
+highlights = {
+  range = { undercurl = true, sp = '#e5c07b' },
+  side_header = { fg = '#7aa2f7', bold = true },
+  side_snippet = { italic = true, link = 'Comment' },
+}
+```
+
+An override replaces that group's whole definition. Groups you don't set keep their defaults, which follow your colorscheme.
+
+| Key                  | Group                    | Used for                          |
+| -------------------- | ------------------------ | --------------------------------- |
+| `range`              | `RemarkRange`            | the commented text                |
+| `resolved`           | `RemarkResolved`         | the commented text, once resolved |
+| `sign`               | `RemarkSign`             | the sign-column marker            |
+| `sign_resolved`      | `RemarkSignResolved`     | the marker, once resolved         |
+| `virt_text`          | `RemarkVirtText`         | inline preview                    |
+| `virt_text_resolved` | `RemarkVirtTextResolved` | inline preview, once resolved     |
+| `side_header`        | `RemarkSideHeader`       | sidebar thread header (`◆ L12`)   |
+| `side_author`        | `RemarkSideAuthor`       | sidebar author name               |
+| `side_meta`          | `RemarkSideMeta`         | sidebar dates and resolved threads |
+| `side_snippet`       | `RemarkSideSnippet`      | sidebar quote of the commented code |
+
+The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRange', ...)` or a colorscheme works as well.
+
+### Statusline
+
+`require('remark').status()` returns `"💬 N"` for the unresolved threads in the current buffer, and `""` when there are none.
+
+## How it works
+
+- A thread stores its range and a snapshot of the commented text. While a file is open, the extmark alone keeps it in place.
+- Positions and snapshots are refreshed when you save, and positions again when an unmodified buffer is closed or you quit. Quitting with unsaved edits keeps the positions from before them.
+- When a file is opened and a stored range no longer holds its snapshot (the file changed while it was closed), the plugin searches the buffer for the snapshot and re-attaches to the occurrence nearest the old position. If the text is gone, or two occurrences are equally near, the thread is marked orphaned instead of guessing. Orphans appear in the sidebar and quickfix list with a warning, and `:Remark prune` removes them.
+- Data lives in `stdpath('data')/remark/<hash-of-project-root>.json`, keyed by the git root (or the file's directory outside a repo) and the file's path relative to it.
+
+## Limitations
+
+- Renaming or moving a file loses its threads. They are keyed by relative path.
+- Comments are not shared between machines or people. Copy the JSON file if you want to move them.
+- Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.
+
+## Tests
+
+```sh
+nvim --headless -u NONE --cmd "set rtp+=." -l tests/smoke.lua
+```
+
+## Contributing
+
+This is a personal project and I'm not accepting contributions. You're welcome to use it as it is, or fork it and change it. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)

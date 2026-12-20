@@ -1,0 +1,84 @@
+local M = {}
+
+M.defaults = {
+  author = vim.env.USER or "me",
+  storage = vim.fn.stdpath("data") .. "/remark",
+  debounce_ms = 300,
+  date_format = "%Y-%m-%d %H:%M",
+  show_resolved = true,
+  filter = function(_) return true end,
+  sign = { enabled = true, text = "◆", resolved = "✓", priority = 20 },
+  virt_text = { enabled = false, prefix = "  💬 ", max_width = 40 },
+  sidebar = { position = "right", width = 48, focus = false, show_snippet = true },
+  float = { border = "rounded", max_width = 72, max_height = 24, input_width = 60, input_height = 8 },
+  highlights = {},
+  keymaps = {
+    add = "<leader>ma",
+    show = "<leader>mo",
+    reply = "<leader>mr",
+    edit = "<leader>me",
+    resolve = "<leader>mx",
+    delete = "<leader>md",
+    next = "]m",
+    prev = "[m",
+    list = "<leader>ml",
+    toggle = "<leader>mt",
+    sidebar = "<leader>ms",
+  },
+}
+
+M.options = vim.deepcopy(M.defaults)
+
+function M.setup(opts)
+  M.options = vim.tbl_deep_extend("force", M.defaults, opts or {})
+  if opts and opts.keymaps == false then M.options.keymaps = false end
+end
+
+local function fg(name)
+  local hl = vim.api.nvim_get_hl(0, { name = name, link = false })
+  return hl.fg
+end
+
+-- Short option keys -> highlight groups. `highlights = { range = {...} }` in setup()
+-- takes any nvim_set_hl definition (colors, bold/italic/underline*, or `link`);
+-- full group names (e.g. RemarkRange) work as keys too.
+local groups = {
+  range = "RemarkRange",
+  resolved = "RemarkResolved",
+  sign = "RemarkSign",
+  sign_resolved = "RemarkSignResolved",
+  virt_text = "RemarkVirtText",
+  virt_text_resolved = "RemarkVirtTextResolved",
+  side_header = "RemarkSideHeader",
+  side_author = "RemarkSideAuthor",
+  side_meta = "RemarkSideMeta",
+  side_snippet = "RemarkSideSnippet",
+}
+
+function M.highlights()
+  local function defaults(name, val)
+    val.default = true
+    vim.api.nvim_set_hl(0, name, val)
+  end
+  defaults(groups.range, { underdashed = true, sp = fg("DiagnosticWarn") })
+  defaults(groups.resolved, { underdotted = true, sp = fg("Comment") })
+  defaults(groups.sign, { link = "DiagnosticWarn" })
+  defaults(groups.sign_resolved, { link = "Comment" })
+  defaults(groups.virt_text, { link = "Comment" })
+  defaults(groups.virt_text_resolved, { link = "NonText" })
+  defaults(groups.side_header, { link = "Title" })
+  defaults(groups.side_author, { link = "Identifier" })
+  defaults(groups.side_meta, { link = "Comment" })
+  defaults(groups.side_snippet, { link = "Special" })
+
+  for key, def in pairs(M.options.highlights or {}) do
+    local name = groups[key] or (key:match("^Remark") and key)
+    if name then
+      vim.api.nvim_set_hl(0, name, vim.deepcopy(def))
+    else
+      vim.notify("Remark: unknown highlight '" .. key .. "'", vim.log.levels.WARN)
+    end
+  end
+end
+
+return M
