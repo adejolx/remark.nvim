@@ -173,6 +173,9 @@ end
 local function set_src(buf)
   if buf == S.buf or not api.nvim_buf_is_valid(buf) then return end
   if core().attach(buf) and S.src ~= buf then
+    -- :bdelete switches buffers before the old one is deleted; remember it for that moment only.
+    S.prev = S.src
+    vim.schedule(function() S.prev = nil end)
     S.src = buf
     M.render()
   end
@@ -216,8 +219,15 @@ function M.open(focus)
     end,
   })
   api.nvim_create_autocmd("BufWritePost", { group = g, callback = M.render })
+  -- Deleting the buffer the sidebar describes closes the sidebar too.
+  api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+    group = g,
+    callback = function(a)
+      if a.buf == S.src or a.buf == S.prev then vim.schedule(M.close) end
+    end,
+  })
   -- When the last code window of a tab closes, the sidebar has nothing left to describe: close it too
-  -- (which also exits Neovim if it was the only window left).
+  -- (which exits Neovim if no other buffer is open).
   api.nvim_create_autocmd("WinClosed", {
     group = g,
     callback = function()
@@ -227,7 +237,21 @@ function M.open(focus)
         for _, w in ipairs(api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(S.win))) do
           if w ~= S.win and api.nvim_win_get_config(w).relative == "" then others = others + 1 end
         end
-        if others == 0 then pcall(api.nvim_win_call, S.win, function() vim.cmd("quit") end) end
+        if others > 0 then return end
+        -- Left alone (closing the last code window, or :bdelete, which closes windows showing the buffer).
+        -- If another buffer is still open, show it where the sidebar was so Neovim isn't quit under you.
+        local next_buf
+        for _, b in ipairs(vim.fn.getbufinfo({ buflisted = 1 })) do
+          if b.bufnr ~= S.buf and b.bufnr ~= S.src and api.nvim_buf_is_valid(b.bufnr) then
+            next_buf = b.bufnr
+            break
+          end
+        end
+        if next_buf then
+          local ok = pcall(api.nvim_open_win, next_buf, true, { split = "left", win = S.win })
+          if ok then return M.close() end
+        end
+        pcall(api.nvim_win_call, S.win, function() vim.cmd("quit") end)
       end)
     end,
   })

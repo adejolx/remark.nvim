@@ -316,8 +316,37 @@ do
     if not vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(w)):find("remark://", 1, true) then code = w end
   end
   vim.api.nvim_win_close(code, true)
-  vim.wait(200, function() return not vim.api.nvim_tabpage_is_valid(tab) end)
-  check("closing the code window closes the sidebar and its tab", not vim.api.nvim_tabpage_is_valid(tab))
+  vim.wait(200, function() return not require("remark.sidebar").is_open() end)
+  check("closing the code window closes the sidebar", not require("remark.sidebar").is_open())
+  check("another open buffer takes its place, Neovim stays", vim.api.nvim_tabpage_is_valid(tab) and #vim.api.nvim_tabpage_list_wins(tab) == 1)
+  vim.cmd("tabclose")
+end
+
+-- deleting the buffer the sidebar describes closes the sidebar
+do
+  vim.fn.writefile({ "other file" }, tmp .. "/other.txt")
+  vim.cmd("edit " .. tmp .. "/other.txt")
+  local other = vim.api.nvim_get_current_buf()
+  vim.cmd("edit " .. file)
+  local src = vim.api.nvim_get_current_buf()
+  M.attach(src)
+  M.sidebar()
+  vim.wait(50)
+  check("sidebar open before :bdelete", require("remark.sidebar").is_open())
+  vim.api.nvim_set_current_win(vim.fn.win_findbuf(src)[1])
+  vim.cmd("bdelete " .. src)
+  vim.wait(200, function() return not require("remark.sidebar").is_open() end)
+  check(":bdelete of the described buffer closes the sidebar", not require("remark.sidebar").is_open())
+
+  vim.cmd("edit " .. file)
+  M.attach(0)
+  M.sidebar()
+  vim.wait(50)
+  vim.api.nvim_set_current_win(vim.fn.win_findbuf(vim.api.nvim_get_current_buf())[1])
+  vim.cmd("bdelete " .. other)
+  vim.wait(100)
+  check("deleting an unrelated buffer keeps the sidebar", require("remark.sidebar").is_open())
+  M.sidebar()
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
