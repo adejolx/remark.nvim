@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Security hardening: storage data is validated on load, so malformed or hostile files can no longer crash Neovim; unreadable files are moved aside instead of overwritten; storage is created `0700`/`0600`; saves use a private temp file per process and report failures.
+- Removed the inline end-of-line preview (`virt_text` option and its highlight groups). The sidebar is the way to read comments.
+- `:Remark add some text` keeps the text's spacing.
+- NUL bytes are stripped from comment text; they broke `:Remark show` and `:Remark list`.
 - Bounded exhaustive verification suite (`verify/`, see VERIFICATION.md).
 - Fix: a stored range outside the buffer could be accepted as still matching when Neovim clamped it to text equal to the snapshot. `anchor.matches` now checks bounds explicitly.
 - `:Remark info` shows the storage directory, the project's root and file, and comment counts.

@@ -7,7 +7,7 @@ Google Docs / Notion-style comments for Neovim. Select code, attach a threaded c
 - **Sidebar.** A split listing every thread in the current buffer. It follows the file you're in and scrolls to the thread under your cursor.
 - **Survives restarts.** Threads are saved per project as JSON, written asynchronously and debounced. If a file changes on disk while it's closed, comments re-attach to their text when it can be found, and are marked orphaned when it can't.
 - **Lazy.** Buffers attach on `BufWinEnter`. Files you never open cost nothing.
-- **Customizable.** Signs, inline preview, sidebar placement, float styling, keymaps and every highlight group.
+- **Customizable.** Signs, sidebar placement, float styling, keymaps and every highlight group.
 
 Comments are local to your machine. They are not synced and are not shared with collaborators.
 
@@ -25,6 +25,14 @@ Nothing is written inside your repositories, so comments never show up in `git s
 - `:checkhealth remark` lists every project that has saved comments, with its root, thread count and file.
 
 To back up, move or delete comments, copy or remove the files. Change the location with the `storage` option. Deleting or moving a project folder leaves its file behind; `:checkhealth remark` flags those.
+
+## Security and privacy
+
+- **No network, no external commands.** The plugin never makes a request, spawns a process, or evaluates anything it reads. Comment text is only ever displayed.
+- **What is stored.** Comment text, author, timestamps, the project's path, and a copy of the commented code (used to find it again after a file changes). Treat the storage folder like Neovim's swap and undo files. It isn't encrypted.
+- **Permissions.** The folder is created with mode `0700` and files with `0600`. A folder that already exists keeps its permissions, so check it if an older version created it (`chmod 700 ~/.local/share/nvim/remark`).
+- **Untrusted files.** Everything read from disk is validated field by field. A malformed entry is skipped with a notice, never allowed to crash Neovim. A file that can't be parsed is moved aside as `<name>.json.corrupt-<time>` and never overwritten.
+- **Safe writes.** Each save goes to a private temporary file and is renamed into place, so a crash can't leave a half-written file.
 
 ## Requirements
 
@@ -100,7 +108,6 @@ require('remark').setup {
   filter = function(buf) return true end,             -- return false to skip a buffer
 
   sign = { enabled = true, text = '◆', resolved = '✓', priority = 20 },
-  virt_text = { enabled = false, prefix = '  💬 ', max_width = 40 },   -- inline end-of-line preview
   sidebar = { position = 'right', width = 48, focus = false, show_snippet = true },
   float = { border = 'rounded', max_width = 72, max_height = 24, input_width = 60, input_height = 8 },
 
@@ -128,7 +135,6 @@ require('remark').setup {
 
 - `keymaps = false` binds nothing. Set a single entry to `false` to drop just that key.
 - `sidebar.focus = true` moves the cursor into the sidebar when it opens.
-- `virt_text.enabled = true` adds an inline preview of the first comment at the end of the commented line.
 
 ### Keymaps
 
@@ -176,8 +182,6 @@ An override replaces that group's whole definition. Groups you don't set keep th
 | `resolved`           | `RemarkResolved`         | the commented text, once resolved |
 | `sign`               | `RemarkSign`             | the sign-column marker            |
 | `sign_resolved`      | `RemarkSignResolved`     | the marker, once resolved         |
-| `virt_text`          | `RemarkVirtText`         | inline preview                    |
-| `virt_text_resolved` | `RemarkVirtTextResolved` | inline preview, once resolved     |
 | `side_header`        | `RemarkSideHeader`       | sidebar thread header (`◆ L12`)   |
 | `side_author`        | `RemarkSideAuthor`       | sidebar author name               |
 | `side_meta`          | `RemarkSideMeta`         | sidebar dates and resolved threads |
@@ -200,6 +204,7 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 
 - Renaming or moving a file loses its threads. They are keyed by relative path.
 - Comments are not shared between machines or people. Copy the JSON file if you want to move them.
+- Two Neovim instances editing the same project don't merge: the last one to save wins, and the other's new comments are lost. Saves never corrupt the file.
 - Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.
 
 ## Tests and verification

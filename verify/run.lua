@@ -138,7 +138,8 @@ props.end_excl = function(b)
 end
 
 -- P5  Persistence round-trip: whatever text a comment or snapshot holds (quotes, backslashes,
---     newlines, tabs, multibyte, invalid UTF-8, NUL), saving and reloading returns it unchanged.
+--     newlines, tabs, multibyte, invalid UTF-8, NUL), saving and reloading returns it unchanged,
+--     except that NUL bytes are removed from comment text.
 props.store = function(b)
   local seen = {}
   local old_notify = vim.notify
@@ -151,13 +152,16 @@ props.store = function(b)
     store.reset_cache()
     local p = store.project(root)
     os.remove(p.path)
-    local thread = { id = "t", range = { 0, 0, 1, 2 }, snapshot = s, resolved = false, comments = { { author = s, text = s, ts = 1 } } }
+    local thread = { id = "t", range = { 0, 0, 1, 2 }, snapshot = s, comments = { { author = "me", text = s, ts = 1 } } }
     p.files[rel] = { thread }
     p.dirty = true
     store.flush(p, true)
     store.reset_cache()
     local got = store.project(root).files[rel]
-    if not vim.deep_equal(got, { thread }) then
+    -- Comment text loses NUL bytes on load; everything else must come back exactly.
+    local want = vim.deepcopy(thread)
+    want.comments[1].text = s:gsub("%z", "")
+    if not vim.deep_equal(got, { want }) then
       bad = ("store: text=%s did not survive save+load (got %s)%s"):format(show(s), show(got), #seen > 0 and (" notify: " .. seen[#seen]) or "")
       break
     end
@@ -207,13 +211,102 @@ props.reload = function(b)
   return n
 end
 
-local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "reload" }
+-- P7  Hostile storage files never crash the plugin. Every field of a valid thread (and each field of
+--     its comments, the thread list and the file map) is replaced by every junk value; each variant is
+--     loaded, attached, rendered in the sidebar and float, listed, and summarised without error, and
+--     whatever survives loading satisfies the invariants the rest of the plugin relies on.
+props.robust = function()
+  local root = tmp .. "/r"
+  vim.fn.mkdir(root, "p")
+  local buf = api.nvim_create_buf(true, false)
+  api.nvim_buf_set_name(buf, root .. "/f.lua")
+  local junk = { vim.NIL, 0, -1, 0.5, 2 ^ 60, 1e300, "", "s", "a\nb", "a\0b", true, {}, { 1 }, { "a" }, { 1, 2, 3, 4 }, { -1, 0, 0, 0 }, { 0.5, 0, 0, 1 } }
+  local function base()
+    return { id = "i", range = { 0, 0, 0, 4 }, snapshot = "line", resolved = true,
+      comments = { { author = "me", text = "hello", ts = 1700000000, edited = 1700000001 } } }
+  end
+  local variants = { { "(valid)", function() return { ["f.lua"] = { base() } } end } }
+  local function add(label, build) variants[#variants + 1] = { label, build } end
+  for _, f in ipairs({ "id", "range", "snapshot", "resolved", "comments" }) do
+    for _, j in ipairs(junk) do
+      add(f .. " = " .. show(j), function() local t = base(); t[f] = j; return { ["f.lua"] = { t } } end)
+    end
+  end
+  for _, f in ipairs({ "author", "text", "ts", "edited" }) do
+    for _, j in ipairs(junk) do
+      add("comment." .. f .. " = " .. show(j), function() local t = base(); t.comments[1][f] = j; return { ["f.lua"] = { t } } end)
+    end
+  end
+  for _, j in ipairs(junk) do
+    add("thread = " .. show(j), function() return { ["f.lua"] = { j } } end)
+    add("comment = " .. show(j), function() local t = base(); t.comments = { j }; return { ["f.lua"] = { t } } end)
+    add("file entry = " .. show(j), function() return { ["f.lua"] = j } end)
+  end
+  add("duplicate ids", function() return { ["f.lua"] = { base(), base() } } end)
+
+  local function invariant(t)
+    local function int(n) return type(n) == "number" and n >= 0 and n < 2 ^ 31 and n == math.floor(n) end
+    if type(t.id) ~= "string" or t.id == "" then return "id" end
+    if type(t.range) ~= "table" or #t.range ~= 4 then return "range shape" end
+    for i = 1, 4 do if not int(t.range[i]) then return "range[" .. i .. "]" end end
+    if type(t.snapshot) ~= "string" then return "snapshot" end
+    if t.resolved ~= nil and t.resolved ~= true then return "resolved" end
+    if type(t.comments) ~= "table" or #t.comments == 0 then return "comments" end
+    for _, c in ipairs(t.comments) do
+      if type(c.author) ~= "string" or c.author:find("[%z\r\n]") then return "author" end
+      if type(c.text) ~= "string" or c.text:find("%z") then return "text" end
+      if not int(c.ts) then return "ts" end
+    end
+  end
+
+  local old_notify, n = vim.notify, 0
+  vim.notify = function() end
+  local bad
+  for _, v in ipairs(variants) do
+    n = n + 1
+    core._reset()
+    local p0 = store.project(root)
+    os.remove(p0.path)
+    store.reset_cache()
+    vim.fn.mkdir(config.options.storage, "p")
+    local f = assert(io.open(store.project(root).path, "w"))
+    f:write(vim.json.encode({ version = 1, root = root, files = v[2]() }))
+    f:close()
+    store.reset_cache()
+    api.nvim_buf_set_lines(buf, 0, -1, false, { "line one", "line two" })
+    local seen_ids = {}
+    local ok, err = pcall(function()
+      local st = core.attach(buf)
+      for _, t in ipairs(st.threads) do
+        local why = invariant(t)
+        if why then error("loaded thread violates invariant: " .. why) end
+        if seen_ids[t.id] then error("duplicate id after load") end
+        seen_ids[t.id] = true
+      end
+      api.nvim_set_current_buf(buf)
+      api.nvim_win_set_cursor(0, { 1, 0 })
+      core.sidebar(); vim.wait(5); core.sidebar()
+      core.show()
+      if api.nvim_win_get_config(0).relative ~= "" then api.nvim_win_close(0, true) end
+      core.info_lines()
+      core.list(); vim.cmd("silent! cclose")
+      core.status(buf)
+    end)
+    if not ok then bad = ("robust: %s -> %s"):format(v[1], tostring(err)); break end
+  end
+  vim.notify = old_notify
+  core._reset()
+  return n, bad
+end
+
+local ORDER = { "find_all", "matches", "relocate", "end_excl", "store", "robust", "reload" }
 local TITLE = {
   find_all = "find_all / snapshot match the oracle",
   matches = "matches accepts exactly valid ranges holding the text",
   relocate = "relocate: nearest unique occurrence, else orphan",
   end_excl = "end_excl lands on UTF-8 character boundaries",
   store = "persistence round-trips any text",
+  robust = "corrupt or hostile storage files never crash it",
   reload = "reload: kept / relocated / orphaned, never mis-attached",
 }
 
@@ -271,6 +364,9 @@ local mutants = {
     local f = anchor.matches
     anchor.matches = function(buf, r) return f(buf, r, anchor.snapshot(buf, r)) end
   end },
+  { "stored data is trusted without validation", { robust = 1 }, function()
+    store.sanitize = function(files) return files, 0 end
+  end },
   { "end_excl ignores multibyte characters", { end_excl = 1 }, function()
     anchor.end_excl = function(line, ec)
       if #line == 0 then return 0 end
@@ -296,6 +392,7 @@ local function main()
   if not skip_mutants and failed == 0 then
     print("\n== mutation check: each broken variant must be caught ==")
     local originals = { find_all = anchor.find_all, matches = anchor.matches, relocate = anchor.relocate, end_excl = anchor.end_excl }
+    local sanitize = store.sanitize
     for _, m in ipairs(mutants) do
       m[3]()
       local caught
@@ -303,6 +400,7 @@ local function main()
         if r.bad then caught = r.name; break end
       end
       for k, v in pairs(originals) do anchor[k] = v end
+      store.sanitize = sanitize
       print(("%s  %s%s"):format(caught and "KILLED " or "MISSED ", m[1], caught and ("  (caught by " .. caught .. ")") or ""))
       if not caught then failed = failed + 1 end
     end

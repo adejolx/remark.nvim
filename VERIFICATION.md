@@ -23,8 +23,9 @@ This is the "small scope hypothesis": most bugs show up on small inputs. Within 
 | 2 | `matches(buf, r, snap)` is true exactly when `r` lies inside the buffer and holds `snap`. Out-of-range ranges are rejected. |
 | 3 | `relocate` returns the occurrence whose start row is nearest the old one, and `nil` when there is none or when two or more are equally near. It never guesses. |
 | 4 | `end_excl` returns the exclusive end of the UTF-8 character containing a byte (1 to 4 bytes, including bytes inside a character). |
-| 5 | Saving and reloading returns any comment or snapshot text unchanged, including quotes, backslashes, newlines, tabs, multibyte characters, invalid UTF-8 and NUL. |
+| 5 | Saving and reloading returns any comment or snapshot text unchanged, including quotes, backslashes, newlines, tabs, multibyte characters and invalid UTF-8. The one exception is that NUL bytes are removed from comment text. |
 | 6 | End to end through the real code path (add, save to disk, file changes while closed, reopen): for every old buffer, every range and every new buffer, the thread is kept in place (range still valid and still holding its text), moved to the nearest unique occurrence, or orphaned. It is never attached to text that differs from its snapshot. |
+| 7 | Hostile or corrupt storage files never crash the plugin. Every field of a thread and of its comments, the thread list and the file map is replaced by every junk value (wrong types, null, fractions, negatives, huge numbers, newlines, NUL, empty or duplicate ids). Each variant is loaded, attached, shown in the sidebar and float, listed and summarised without error, and whatever survives loading satisfies the invariants the rest of the plugin relies on. |
 
 ## Running
 
@@ -38,7 +39,9 @@ Run it from the repository root. It exits non-zero on any failure.
 
 ## What it found
 
-The first run found a real bug: `nvim_buf_get_text` clamps out-of-range columns instead of failing, so `anchor.matches` accepted a stale, out-of-bounds range whenever the clamped text happened to equal the snapshot. For example, a zero-width comment at column 1 survived a reload into an empty buffer, with its marker silently moved to column 0. `matches` now checks bounds explicitly.
+**Out-of-range ranges.** `nvim_buf_get_text` clamps out-of-range columns instead of failing, so `anchor.matches` accepted a stale, out-of-bounds range whenever the clamped text happened to equal the snapshot. For example, a zero-width comment at column 1 survived a reload into an empty buffer, with its marker silently moved to column 0. `matches` now checks bounds explicitly.
+
+**Hostile data.** Malformed storage entries (wrong types, a newline in an author name, a missing id, a fractional range, NUL bytes) crashed buffer attach, the sidebar and `:Remark list`. Loading now rebuilds every thread field by field and drops anything malformed. An empty-string id was also accepted until property 7 flagged it.
 
 ## Not covered
 

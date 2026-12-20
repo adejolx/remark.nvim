@@ -4,18 +4,8 @@ local config = require("remark.config")
 local M = {}
 M.ns = api.nvim_create_namespace("remark")
 
-local function preview(thread)
-  local o = config.options.virt_text
-  local c = thread.comments[1]
-  if not c then return "" end
-  local txt = c.text:match("^[^\n]*")
-  if vim.fn.strchars(txt) > o.max_width then txt = vim.fn.strcharpart(txt, 0, o.max_width) .. "…" end
-  local n = #thread.comments
-  return o.prefix .. txt .. (n > 1 and (" +" .. (n - 1)) or "")
-end
-
 -- Places (or, with `id`, updates) the single extmark that carries a thread's
--- range highlight, sign, and end-of-line preview. Returns the extmark id.
+-- range highlight and sign. Returns the extmark id.
 function M.set_mark(buf, thread, r, id)
   local o = config.options
   local done = thread.resolved
@@ -31,10 +21,6 @@ function M.set_mark(buf, thread, r, id)
     opts.sign_text = done and o.sign.resolved or o.sign.text
     opts.sign_hl_group = done and "RemarkSignResolved" or "RemarkSign"
     opts.priority = o.sign.priority
-  end
-  if o.virt_text.enabled then
-    opts.virt_text = { { preview(thread), done and "RemarkVirtTextResolved" or "RemarkVirtText" } }
-    opts.virt_text_pos = "eol"
   end
   return api.nvim_buf_set_extmark(buf, M.ns, r[1], r[2], opts)
 end

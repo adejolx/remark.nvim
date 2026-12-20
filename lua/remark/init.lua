@@ -11,14 +11,11 @@ local states = {} -- bufnr -> { buf, proj, rel, threads, marks[threadId]=extmark
 local visible = true
 local configured = false
 
-math.randomseed(vim.uv.hrtime() % 2147483647)
-
 local function notify(msg, level) vim.notify("Remark: " .. msg, level or vim.log.levels.INFO) end
 local function touch(st)
   store.touch(st.proj)
   sidebar.render()
 end
-local function new_id() return ("%x%06x"):format(os.time(), math.random(0, 0xffffff)) end
 local function new_comment(text) return { author = config.options.author, text = text, ts = os.time() } end
 local function same(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4] end
 
@@ -109,7 +106,10 @@ function M.attach(buf)
   end
   local st = { buf = buf, proj = proj, rel = rel, threads = threads, marks = {}, by_mark = {} }
   states[buf] = st
-  for _, t in ipairs(threads) do place(st, t, true) end
+  for _, t in ipairs(threads) do
+    -- One bad thread must never stop the buffer from opening.
+    if not pcall(place, st, t, true) then t.orphaned = true end
+  end
   return st
 end
 
@@ -150,7 +150,7 @@ function M.add(buf, range, text)
   if not st then return nil end
   if not visible then M.toggle() end
   local t = {
-    id = new_id(),
+    id = store.new_id(),
     range = range,
     snapshot = anchor.snapshot(st.buf, range),
     resolved = false,
@@ -435,7 +435,7 @@ function M.configured() return configured end
 local subcommands = {
   info = M.info,
   add = function(o)
-    local text = #o.fargs > 1 and table.concat(o.fargs, " ", 2) or nil
+    local text = o.args:match("^%s*%S+%s+(.-)%s*$") -- keep the user's own spacing
     if o.range > 0 then return M.add_lines(o.line1, o.line2, text) end
     M.add_lines(nil, nil, text)
   end,

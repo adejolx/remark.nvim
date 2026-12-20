@@ -49,7 +49,7 @@ local function build(st)
     S.thread_line[t] = add(head, t.resolved and "RemarkSideMeta" or "RemarkSideHeader", t)
 
     if o.sidebar.show_snippet and t.snapshot and t.snapshot ~= "" then
-      local first = vim.trim(t.snapshot:match("^[^\n]*"))
+      local first = vim.trim((t.snapshot:match("^[^\n]*"):gsub("%c", " ")))
       if vim.fn.strchars(first) > 40 then first = vim.fn.strcharpart(first, 0, 40) .. "…" end
       if first ~= "" then add("  │ " .. first, "RemarkSideSnippet", t) end
     end

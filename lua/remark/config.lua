@@ -8,7 +8,6 @@ M.defaults = {
   show_resolved = true,
   filter = function(_) return true end,
   sign = { enabled = true, text = "◆", resolved = "✓", priority = 20 },
-  virt_text = { enabled = false, prefix = "  💬 ", max_width = 40 },
   sidebar = { position = "right", width = 48, focus = false, show_snippet = true },
   float = { border = "rounded", max_width = 72, max_height = 24, input_width = 60, input_height = 8 },
   highlights = {},
@@ -67,8 +66,6 @@ local groups = {
   resolved = "RemarkResolved",
   sign = "RemarkSign",
   sign_resolved = "RemarkSignResolved",
-  virt_text = "RemarkVirtText",
-  virt_text_resolved = "RemarkVirtTextResolved",
   side_header = "RemarkSideHeader",
   side_author = "RemarkSideAuthor",
   side_meta = "RemarkSideMeta",
@@ -84,8 +81,6 @@ function M.highlights()
   defaults(groups.resolved, { underdotted = true, sp = fg("Comment") })
   defaults(groups.sign, { link = "DiagnosticWarn" })
   defaults(groups.sign_resolved, { link = "Comment" })
-  defaults(groups.virt_text, { link = "Comment" })
-  defaults(groups.virt_text_resolved, { link = "NonText" })
   defaults(groups.side_header, { link = "Title" })
   defaults(groups.side_author, { link = "Identifier" })
   defaults(groups.side_meta, { link = "Comment" })

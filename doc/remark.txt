@@ -82,7 +82,6 @@ Every option is optional. Defaults:
       show_resolved = true,
       filter = function(buf) return true end,
       sign = { enabled = true, text = "◆", resolved = "✓", priority = 20 },
-      virt_text = { enabled = false, prefix = "  💬 ", max_width = 40 },
       sidebar = { position = "right", width = 48, focus = false, show_snippet = true },
       float = { border = "rounded", max_width = 72, max_height = 24,
                 input_width = 60, input_height = 8 },
@@ -108,7 +107,6 @@ Every option is optional. Defaults:
   show_resolved   When false, resolved threads are hidden.
   filter          Called with a buffer number; return false to skip it.
   sign            Sign-column marker for the first line of a thread.
-  virt_text       Inline end-of-line preview of the first comment.
   sidebar         `position` ("left" or "right"), `width`, `focus` (enter the
                   sidebar when it opens) and `show_snippet` (quote the code).
   float           Appearance of the thread and input floats.
@@ -153,8 +151,6 @@ Override groups through the `highlights` option. Values are any
   resolved              RemarkResolved           commented text, resolved
   sign                  RemarkSign               sign-column marker
   sign_resolved         RemarkSignResolved       marker, resolved
-  virt_text             RemarkVirtText           inline preview
-  virt_text_resolved    RemarkVirtTextResolved   inline preview, resolved
   side_header           RemarkSideHeader         sidebar thread header
   side_author           RemarkSideAuthor         sidebar author
   side_meta             RemarkSideMeta           sidebar dates / resolved
@@ -188,6 +184,12 @@ A thread also stores a snapshot of the commented text. When a file is opened
 and a stored range no longer holds its snapshot, the buffer is searched for the
 snapshot and the thread re-attaches to the nearest exact match. If the text is
 gone, or two matches are equally near, the thread is marked orphaned.
+
+Everything read from disk is validated; malformed entries are skipped and an
+unreadable file is moved aside (`*.corrupt-<time>`), never overwritten. The
+storage folder is created with mode 0700 and files with 0600. The plugin makes
+no network requests and runs no external commands. Stored data includes a copy
+of the commented code, so treat it like swap and undo files.
 
 Data is stored in `stdpath("data")/remark/<hash>.json`, keyed by the git root
 (or the file's directory outside a repository) and the path relative to it.
