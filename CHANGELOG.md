@@ -5,6 +5,7 @@
 - Several Neovim instances can work on one project. Each comment thread is now its own file, instances only write the threads they changed, and threads changed in both places are merged (comments from both sides are kept). Changes made elsewhere appear on focus or buffer switch. Stores from earlier versions are converted automatically.
 - Renaming a buffer in the editor (`BufFilePost`) moves its comments at once when the old path no longer exists; a `:saveas` copy leaves them with the original.
 - Comments follow renamed or moved files. When a file with no comments of its own is opened, a missing stored path whose comments all re-appear in it hands them over; ambiguous or weakly supported matches never move.
+- Comments survive reformatting. When the exact text is gone, the buffer is searched again ignoring whitespace, so re-indented, re-wrapped or respaced code keeps its comment. Short snippets are not matched this way (`reattach.min_chars`, default 8), exact matches always win, and ties still orphan. Turn it off with `reattach = { ignore_whitespace = false }`.
 - Security hardening: storage data is validated on load, so malformed or hostile files can no longer crash Neovim; unreadable files are moved aside instead of overwritten; storage is created `0700`/`0600`; saves use a private temp file per process and report failures.
 - Removed the inline end-of-line preview (`virt_text` option and its highlight groups). The sidebar is the way to read comments.
 - `:Remark add some text` keeps the text's spacing.

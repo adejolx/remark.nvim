@@ -29,6 +29,7 @@ This is the "small scope hypothesis": most bugs show up on small inputs. Within 
 | 8 | Renamed or moved files keep their comments. A file with no comments of its own takes over a stored entry whose path no longer exists exactly when every comment's text occurs in it, there is enough non-blank text to be convincing, and only one entry qualifies. Each comment is then placed as on any reload. If the old file still exists (a copy), or two entries match equally, nothing moves. |
 | 9 | The three-way merge of one thread (base, ours, theirs) keeps every comment from both sides exactly once, in time order. A comment edited on our side keeps our text, otherwise theirs, otherwise the base. `resolved` takes whichever side changed it. Range and snapshot stay ours. Checked over all combinations of add, edit and resolve on each side. |
 | 10 | Two instances loading the same project, each doing nothing, replying, resolving or deleting on a shared thread and optionally adding a thread of their own, saving in either order: nothing either side added is lost, a thread survives unless it was deleted and nobody else touched it, a resolve by either side sticks, and after a refresh the first instance holds exactly what a fresh load from disk gives. |
+| 11 | `find_loose` returns exactly the ranges that start and end on a non-whitespace character and whose text equals the snapshot once whitespace is removed, and `relocate` uses them only when there is no exact occurrence (an exact tie still orphans). With the option off, nothing is found. The reload property (6) is checked against the same spec, so a thread re-attached this way holds the same code up to whitespace and has its snapshot updated. |
 
 ## Running
 
@@ -53,3 +54,4 @@ Run it from the repository root. It exits non-zero on any failure.
 - **Larger inputs.** Bounds are small. Large files, long lines and many threads are not enumerated.
 - **Rename detection beyond the rules above.** A renamed file that was also heavily edited is not recognised; its comments stay with the old path.
 - **Truly simultaneous writes.** The instance simulation runs saves one after another. Two saves of the same thread landing within the same few milliseconds could still lose one side's change; no file locking is used.
+- **Real-world formatters.** The whitespace rule is verified on tiny buffers over `a`, `b`, spaces and line breaks. The minimum length (8 by default) is exercised in the smoke test, not enumerated.

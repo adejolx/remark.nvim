@@ -46,6 +46,7 @@ local function place(st, t, check)
       return
     end
     t.range = nr
+    t.snapshot = anchor.snapshot(st.buf, nr)
     touch(st)
   end
   t.orphaned = nil

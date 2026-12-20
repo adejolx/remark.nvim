@@ -106,6 +106,7 @@ require('remark').setup {
   debounce_ms = 300,                                  -- delay before writing to disk
   date_format = '%Y-%m-%d %H:%M',                     -- os.date format
   show_resolved = true,                               -- false hides resolved threads
+  reattach = { ignore_whitespace = true, min_chars = 8 }, -- re-find code after reformatting
   filter = function(buf) return true end,             -- return false to skip a buffer
 
   sign = { enabled = true, text = '◆', resolved = '✓', priority = 20 },
@@ -198,7 +199,7 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 
 - A thread stores its range and a snapshot of the commented text. While a file is open, the extmark alone keeps it in place.
 - Positions and snapshots are refreshed when you save, and positions again when an unmodified buffer is closed or you quit. Quitting with unsaved edits keeps the positions from before them.
-- When a file is opened and a stored range no longer holds its snapshot (the file changed while it was closed), the plugin searches the buffer for the snapshot and re-attaches to the occurrence nearest the old position. If the text is gone, or two occurrences are equally near, the thread is marked orphaned instead of guessing. Orphans appear in the sidebar and quickfix list with a warning, and `:Remark prune` removes them.
+- When a file is opened and a stored range no longer holds its snapshot (the file changed while it was closed), the plugin searches the buffer for the snapshot and re-attaches to the occurrence nearest the old position. If there is no exact occurrence, it looks again ignoring whitespace (spaces, tabs and line breaks), so code that was re-indented, re-wrapped or respaced is still found, provided at least `reattach.min_chars` non-whitespace characters are being matched. Exact matches always win. If the text is gone, or two occurrences are equally near, the thread is marked orphaned instead of guessing. Orphans appear in the sidebar and quickfix list with a warning, and `:Remark prune` removes them.
 - Data lives in `stdpath('data')/remark/<hash-of-project-root>/` (see [Where your comments are stored](#where-your-comments-are-stored)), keyed by the git root (or the file's directory outside a repo) and the file's path relative to it.
 
 ## Limitations
@@ -207,7 +208,7 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 - Renames and moves outside Neovim are followed by content, not by watching the file system. Comments move automatically only when every comment's text is found in the new file, the old path is gone, there is enough non-blank text to be sure (20 characters across the file's comments), and no other missing file matches equally well. Otherwise they stay with the old path. A file that was renamed and heavily edited, or whose comments are all on very short snippets, keeps its old comments rather than risk attaching them to the wrong file.
 - Comments are not shared between machines or people. Copy the project's folder if you want to move them.
 - Merging is per thread and per comment. If two instances move the same thread's anchor, the one that saves last decides where it sits, and if one instance deletes a thread while another has replied to it, the thread stays with the reply. Edits to one comment's text made at the same moment in two places resolve to the later save. Versions before this one kept a single file per project: it is read and converted on first use and kept as `<hash>.json.migrated`.
-- Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.
+- Re-attaching tolerates whitespace changes only. If the code itself changed (a renamed variable, a different argument, a reordered expression), the comment is orphaned rather than moved to a guess, even when the new line looks similar. Short snippets (under `reattach.min_chars`, default 8, non-whitespace characters) are matched exactly or not at all. Matching ignores whitespace everywhere, so `a b` and `ab` are treated as the same code.
 
 ## Tests and verification
 

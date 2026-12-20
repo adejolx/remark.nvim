@@ -250,6 +250,15 @@ function M.open(root)
       end
     end
   end
+  -- Files come back from the directory in no particular order; keep threads in reading order.
+  for _, list in pairs(p.files) do
+    table.sort(list, function(a, b)
+      for i = 1, 4 do
+        if a.range[i] ~= b.range[i] then return a.range[i] < b.range[i] end
+      end
+      return a.id < b.id
+    end)
+  end
   if dropped > 0 then notify(("ignored %d malformed comment entr%s in %s"):format(dropped, dropped == 1 and "y" or "ies", p.path)) end
   if p.migrate then M.flush(p) end
   return p
