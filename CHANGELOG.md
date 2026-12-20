@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `:Remark info` shows the storage directory, the project's root and file, and comment counts.
+- `:checkhealth remark` checks the Neovim version and storage directory, and lists every project with saved comments.
+- README section on where comments are stored.
 - `buffer_keymaps` option: configure the keys inside the sidebar, input float and thread float.
 - `<Plug>(remark-...)` mappings for building custom keymaps without `setup()` keymaps.
 - Commands and `<Plug>` mappings used before `setup()` no longer install the default keymaps.

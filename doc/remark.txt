@@ -59,6 +59,12 @@ Sidebar: <CR> jump, r reply, e edit, x resolve, d delete, R refresh, q close.
   list         Put every comment in the project in the quickfix list.
   toggle       Show / hide highlights and signs.
   prune        Delete orphaned threads.
+  info         Print where this project's comments are stored.
+
+Comments are stored outside your projects, in one JSON file per project under
+`stdpath("data")/remark` (see the `storage` option). File names are hashes, so
+use `:Remark info` for the current project, or |:checkhealth| remark to list
+every project with saved comments, its root, thread count and file.
 
 ==============================================================================
 4. CONFIGURATION                                                  *remark-config*

@@ -414,7 +414,32 @@ function M.setup(opts)
   configured = true
 end
 
+--- Where this buffer's comments are stored, as printable lines.
+function M.info_lines()
+  local lines = { "Remark storage", ("  directory : %s"):format(store.dir()) }
+  local st = M.attach(0)
+  if st then
+    local n, orphaned = store.counts(st.proj)
+    local written = vim.uv.fs_stat(st.proj.path) ~= nil
+    vim.list_extend(lines, {
+      ("  project   : %s"):format(st.proj.root),
+      ("  file      : %s%s"):format(st.proj.path, written and "" or "  (not written yet)"),
+      ("  comments  : %d in this file, %d in this project%s"):format(
+        #st.threads, n, orphaned > 0 and (", %d orphaned"):format(orphaned) or ""),
+    })
+  else
+    lines[#lines + 1] = "  (the current buffer isn't tracked)"
+  end
+  lines[#lines + 1] = "  :checkhealth remark lists every project"
+  return lines
+end
+
+function M.info() api.nvim_echo({ { table.concat(M.info_lines(), "\n") } }, true, {}) end
+
+function M.configured() return configured end
+
 local subcommands = {
+  info = M.info,
   add = function(o)
     local text = #o.fargs > 1 and table.concat(o.fargs, " ", 2) or nil
     if o.range > 0 then return M.add_lines(o.line1, o.line2, text) end

@@ -137,5 +137,18 @@ M.sidebar()
 cfg.options.buffer_keymaps = false
 check("buffer_keymaps = false disables all", #cfg.keys("float", "close") == 0)
 
+-- storage visibility
+vim.cmd("edit " .. file)
+local info = table.concat(M.info_lines(), "\n")
+check("info shows storage directory", info:find(tmp .. "/store", 1, true) ~= nil)
+check("info shows project root and file", info:find("project   : " .. tmp, 1, true) ~= nil and info:find(".json", 1, true) ~= nil)
+check("info shows comment counts", info:find("in this file", 1, true) ~= nil)
+store.flush_all()
+vim.cmd("checkhealth remark")
+vim.wait(2000, function() return #vim.api.nvim_buf_get_lines(0, 0, -1, false) > 5 end)
+local health = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+check("checkhealth lists storage directory", health:find(tmp .. "/store", 1, true) ~= nil)
+check("checkhealth maps project root to its file", health:find(tmp, 1, true) ~= nil and health:find("thread(s)", 1, true) ~= nil)
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 vim.cmd(failures == 0 and "qa!" or "cq!")

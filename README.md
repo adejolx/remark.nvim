@@ -11,6 +11,21 @@ Google Docs / Notion-style comments for Neovim. Select code, attach a threaded c
 
 Comments are local to your machine. They are not synced and are not shared with collaborators.
 
+## Where your comments are stored
+
+Comments live outside your projects, in one JSON file per project:
+
+```
+~/.local/share/nvim/remark/<hash-of-project-root>.json     (stdpath('data') .. '/remark')
+```
+
+Nothing is written inside your repositories, so comments never show up in `git status`. Because filenames are hashed, use these to find them:
+
+- `:Remark info` prints the storage directory, the current project's root and file, and how many comments it holds.
+- `:checkhealth remark` lists every project that has saved comments, with its root, thread count and file.
+
+To back up, move or delete comments, copy or remove the files. Change the location with the `storage` option. Deleting or moving a project folder leaves its file behind; `:checkhealth remark` flags those.
+
 ## Requirements
 
 Neovim 0.10 or newer. Developed and tested on 0.13.
@@ -66,6 +81,7 @@ If the cursor is on a line with more than one thread, you're asked which one to 
 :Remark list           quickfix list for the whole project
 :Remark toggle         show / hide highlights and signs
 :Remark prune          delete orphaned threads
+:Remark info           show where this project's comments are stored
 ```
 
 `:Remark add some text` creates the comment directly, without the input float.
@@ -178,7 +194,7 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 - A thread stores its range and a snapshot of the commented text. While a file is open, the extmark alone keeps it in place.
 - Positions and snapshots are refreshed when you save, and positions again when an unmodified buffer is closed or you quit. Quitting with unsaved edits keeps the positions from before them.
 - When a file is opened and a stored range no longer holds its snapshot (the file changed while it was closed), the plugin searches the buffer for the snapshot and re-attaches to the occurrence nearest the old position. If the text is gone, or two occurrences are equally near, the thread is marked orphaned instead of guessing. Orphans appear in the sidebar and quickfix list with a warning, and `:Remark prune` removes them.
-- Data lives in `stdpath('data')/remark/<hash-of-project-root>.json`, keyed by the git root (or the file's directory outside a repo) and the file's path relative to it.
+- Data lives in `stdpath('data')/remark/<hash-of-project-root>.json` (see [Where your comments are stored](#where-your-comments-are-stored)), keyed by the git root (or the file's directory outside a repo) and the file's path relative to it.
 
 ## Limitations
 

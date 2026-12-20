@@ -23,6 +23,6 @@ local function plug(name, modes, fn)
 end
 plug("add", "n", function(r) r.add_lines() end)
 plug("add", "x", function(r) r.add_visual() end)
-for _, name in ipairs({ "sidebar", "show", "reply", "edit", "resolve", "delete", "next", "prev", "list", "toggle", "prune" }) do
+for _, name in ipairs({ "sidebar", "show", "reply", "edit", "resolve", "delete", "next", "prev", "list", "toggle", "prune", "info" }) do
   plug(name, "n", function(r) r[name]() end)
 end

@@ -65,6 +65,43 @@ function M.touch(p)
   p.timer:start(config.options.debounce_ms, 0, vim.schedule_wrap(function() M.flush(p) end))
 end
 
+function M.dir() return config.options.storage end
+
+local function count(files)
+  local n, orphaned = 0, 0
+  for _, threads in pairs(files) do
+    for _, t in ipairs(threads) do
+      n = n + 1
+      if t.orphaned then orphaned = orphaned + 1 end
+    end
+  end
+  return n, orphaned
+end
+
+--- Thread counts for a loaded project: threads, orphaned.
+function M.counts(p) return count(p.files) end
+
+--- Every project file on disk: { path, root, threads, orphaned, bytes }. Reads and decodes each file.
+function M.scan()
+  local out = {}
+  for _, path in ipairs(vim.fn.glob(M.dir() .. "/*.json", false, true)) do
+    local fd = io.open(path, "r")
+    if fd then
+      local raw = fd:read("*a")
+      fd:close()
+      local ok, data = pcall(vim.json.decode, raw, { luanil = { object = true, array = true } })
+      if ok and type(data) == "table" and type(data.files) == "table" then
+        local n, orphaned = count(data.files)
+        out[#out + 1] = { path = path, root = data.root or "?", threads = n, orphaned = orphaned, bytes = #raw }
+      else
+        out[#out + 1] = { path = path, root = nil, threads = 0, orphaned = 0, bytes = #raw }
+      end
+    end
+  end
+  table.sort(out, function(a, b) return (a.root or "") < (b.root or "") end)
+  return out
+end
+
 function M.flush_all()
   for _, p in pairs(projects) do M.flush(p, true) end
 end
