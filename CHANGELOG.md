@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bounded exhaustive verification suite (`verify/`, see VERIFICATION.md).
+- Fix: a stored range outside the buffer could be accepted as still matching when Neovim clamped it to text equal to the snapshot. `anchor.matches` now checks bounds explicitly.
 - `:Remark info` shows the storage directory, the project's root and file, and comment counts.
 - `:checkhealth remark` checks the Neovim version and storage directory, and lists every project with saved comments.
 - README section on where comments are stored.

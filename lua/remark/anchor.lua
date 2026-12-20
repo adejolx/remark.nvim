@@ -6,9 +6,24 @@ function M.snapshot(buf, r)
   return table.concat(api.nvim_buf_get_text(buf, r[1], r[2], r[3], r[4], {}), "\n")
 end
 
+-- True only if `r` lies inside the buffer and holds `snap`. Bounds are checked explicitly because
+-- nvim_buf_get_text clamps out-of-range columns instead of failing, which would let a stale range
+-- pass (found by verify/run.lua).
 function M.matches(buf, r, snap)
-  local ok, s = pcall(M.snapshot, buf, r)
-  return ok and s == snap
+  local sr, sc, er, ec = r[1], r[2], r[3], r[4]
+  if sr < 0 or sr > er or sc < 0 or ec < 0 or er >= api.nvim_buf_line_count(buf) then return false end
+  local first = api.nvim_buf_get_lines(buf, sr, sr + 1, false)[1]
+  local last = sr == er and first or api.nvim_buf_get_lines(buf, er, er + 1, false)[1]
+  if sc > #first or ec > #last or (sr == er and sc > ec) then return false end
+  return M.snapshot(buf, r) == snap
+end
+
+-- Exclusive end byte offset of the character that contains byte `ec` (0-based) in `line`.
+-- Clamps to the last character; an empty line gives 0.
+function M.end_excl(line, ec)
+  if #line == 0 then return 0 end
+  ec = math.min(ec, #line - 1)
+  return ec + 1 + vim.str_utf_end(line, ec + 1)
 end
 
 local function to_pos(starts, off)

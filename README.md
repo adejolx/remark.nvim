@@ -202,11 +202,14 @@ The groups are also defined with `default`, so `vim.api.nvim_set_hl(0, 'RemarkRa
 - Comments are not shared between machines or people. Copy the JSON file if you want to move them.
 - Only exact text is matched when re-attaching. A comment on a line that was reformatted will be orphaned.
 
-## Tests
+## Tests and verification
 
 ```sh
-nvim --headless -u NONE --cmd "set rtp+=." -l tests/smoke.lua
+nvim --headless -u NONE --cmd "set rtp+=." -l tests/smoke.lua    # feature smoke test
+nvim --headless -u NONE --cmd "set rtp+=." -l verify/run.lua     # bounded exhaustive verification
 ```
+
+The anchoring and persistence logic is checked against an independent reference implementation on every input within small bounds, plus a mutation check that deliberately breaks the code. See [VERIFICATION.md](VERIFICATION.md) for the properties, what it proves within those bounds, and what it doesn't cover.
 
 ## Contributing
 

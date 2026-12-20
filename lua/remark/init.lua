@@ -176,12 +176,6 @@ function M.add_lines(l1, l2, text)
   add_interactive(buf, range)
 end
 
-local function end_excl(line, ec)
-  if #line == 0 then return 0 end
-  ec = math.min(ec, #line - 1)
-  return ec + 1 + vim.str_utf_end(line, ec + 1)
-end
-
 function M.add_visual()
   local buf = api.nvim_get_current_buf()
   local mode = vim.fn.mode()
@@ -193,7 +187,7 @@ function M.add_visual()
   if mode == "V" then
     range = { sl, 0, el, #last }
   else
-    range = { sl, sc, el, end_excl(last, ec) }
+    range = { sl, sc, el, anchor.end_excl(last, ec) }
   end
   api.nvim_feedkeys(api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
   add_interactive(buf, range)
